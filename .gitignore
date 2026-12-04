@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Model hasil latihan (bisa dibuat ulang dengan train.py)
+*.joblib
+*.pkl
+
+# Rahasia
+.env
+.env.local
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

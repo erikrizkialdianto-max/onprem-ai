@@ -1,0 +1,86 @@
+teks,label
+"Owner tertarik dengan harga grosir kawat bendrat dan paku, minta dikirimkan brosur serta pricelist minggu depan.",follow_up
+"Closing order pertama untuk cat tembok eksterior dan selang air. Minta pengiriman maksimal hari Jumat pagi.",closing
+"Sepakat ambil paket perdana PVC board 10 lembar untuk display toko. Pembayaran tempo 14 hari disetujui.",closing
+"Restock rutin kawat loket dan mortar. Toko mengeluhkan stok kompetitor sering kosong, peluang untuk tambah kuantitas.",kompetitor
+"Sudah bertemu kepala gudang, saat ini masih terikat kontrak supplier cat lama hingga bulan depan. Follow up akhir bulan.",kompetitor
+"Order perdana paku kayu berbagai ukuran dan kawat tali. Pemilik toko minta dibantu pemasangan spanduk promo.",closing
+"Pemesanan ulang cat pelapis anti bocor menjelang musim hujan. Meminta diskon tambahan jika ambil 2 palet.",harga
+"Deal order pertama setelah uji coba sampel selang Trilliun. Toko punya jaringan tukang lokal yang potensial diajak gathering.",closing
+"Toko baru buka di area Kediri, butuh suplai lengkap material dasar paku kawat mortar. Minta survei ulang bawa sampel fisik.",follow_up
+"Repeat order ke-3 bulan ini untuk PVC board dan cat. Pembayaran selalu tepat waktu, layak dinaikkan limit kreditnya.",closing
+"Sudah deal ambil 20 sak semen untuk proyek pembangunan ruko.",closing
+"Toko setuju order pertama kawat bendrat satu palet penuh.",closing
+"Pembayaran transfer hari ini dan barang dikirim besok pagi.",closing
+"Langsung ambil 10 lembar PVC board untuk display di depan toko.",closing
+"Repeat order kedua bulan ini karena barang laku keras.",closing
+"Owner setuju restock penuh minggu depan setelah gudang kosong.",closing
+"Order masuk lewat WhatsApp dan sudah dikonfirmasi oleh pemilik.",closing
+"Closing dengan tempo 14 hari disetujui dan invoice sudah dikirim.",closing
+"Toko ambil paket perdana lengkap untuk semua kategori produk.",closing
+"Pemesanan ulang rutin setiap bulan sudah menjadi langganan tetap.",closing
+"Deal harga disepakati dan barang siap dikirim hari ini.",closing
+"Kontrak order bulanan sudah diteken oleh pemilik toko.",closing
+"Toko mau ambil semua stok sisa untuk dijual kembali.",closing
+"Order pertama berhasil masuk gudang toko pagi ini.",closing
+"Sales berhasil closing tiga transaksi dalam satu kunjungan.",closing
+"Minta dikirim pricelist dan brosur minggu depan lewat WhatsApp.",follow_up
+"Follow up lagi akhir bulan setelah rapat pemilik selesai.",follow_up
+"Owner minta sample fisik sebelum memutuskan pembelian.",follow_up
+"Jadwal kunjungan ulang minggu depan untuk presentasi produk.",follow_up
+"Perlu konfirmasi alamat pengiriman sebelum barang dikirim.",follow_up
+"Tunggu keputusan kepala toko besok pagi.",follow_up
+"Minta dihubungi kembali bulan depan setelah evaluasi stok.",follow_up
+"Akan dipertimbangkan setelah lebaran selesai.",follow_up
+"Perlu survei ulang dengan membawa sampel dan katalog.",follow_up
+"Kirim penawaran resmi dulu lewat email ke bagian pembelian.",follow_up
+"Minta katalog dan daftar harga terbaru untuk semua produk.",follow_up
+"Janji kabari setelah mengecek ketersediaan gudang.",follow_up
+"Minta demo produk langsung di toko minggu ini.",follow_up
+"Perlu waktu diskusi dulu dengan pemilik dan keluarga.",follow_up
+"Follow up via WhatsApp dua hari lagi kalau belum ada kabar.",follow_up
+"Harga kemahalan dibanding supplier lama mereka.",harga
+"Minta diskon tambahan kalau ambil dua palet sekaligus.",harga
+"Margin terlalu tipis sehingga toko tidak bisa ambil.",harga
+"Nego harga grosir minta lebih murah dari penawaran.",harga
+"Bandingkan harga kita dengan toko bangunan sebelah.",harga
+"Minta potongan khusus untuk pembelian tunai.",harga
+"Harga eceran terlalu tinggi sehingga susah laku.",harga
+"Minta tempo pembayaran lebih panjang dari biasanya.",harga
+"Harga belum cocok dan minta turun lima persen.",harga
+"Kompetitor kasih harga lebih murah untuk produk sama.",harga
+"Minta bonus barang kalau order dalam jumlah banyak.",harga
+"Harga jual ke konsumen tidak kompetitif di pasaran.",harga
+"Diskon belum sesuai harapan owner toko.",harga
+"Minta harga khusus untuk kontraktor dan proyek besar.",harga
+"Kenaikan harga membuat toko menolak pembelian.",harga
+"Masih terikat kontrak supplier lama sampai bulan depan.",kompetitor
+"Toko sudah memegang merek kompetitor sebagai produk utama.",kompetitor
+"Stok kompetitor sering kosong sehingga jadi peluang kita.",kompetitor
+"Sales kompetitor rutin datang setiap minggu ke toko.",kompetitor
+"Owner membandingkan dengan produk merek lain yang lebih murah.",kompetitor
+"Kompetitor memberi program loyalitas dan poin untuk toko.",kompetitor
+"Toko menjadi agen resmi merek pesaing di area ini.",kompetitor
+"Produk kompetitor lebih dikenal oleh tukang setempat.",kompetitor
+"Kompetitor memberi spanduk dan rak display gratis.",kompetitor
+"Ada kontrak eksklusif dengan distributor lain.",kompetitor
+"Toko hanya mau menjual merek yang sudah terkenal.",kompetitor
+"Pesaing memberi diskon besar khusus bulan ini.",kompetitor
+"Supplier lama masih dipercaya penuh oleh owner.",kompetitor
+"Kompetitor membantu renovasi display toko secara gratis.",kompetitor
+"Toko minta bukti kualitas sebelum pindah dari merek lama.",kompetitor
+"Owner menolak dan tidak tertarik sama sekali.",tidak_minat
+"Toko sudah tutup dan pindah lokasi lain.",tidak_minat
+"Tidak ada respon sama sekali terhadap pesan WhatsApp.",tidak_minat
+"Pemilik sedang tidak ada di tempat dan tidak bisa ditemui.",tidak_minat
+"Toko menolak karena sudah cukup banyak supplier.",tidak_minat
+"Tidak butuh produk ini untuk saat ini.",tidak_minat
+"Owner bilang tidak minat dengan produk kita.",tidak_minat
+"Toko baru saja tutup permanen bulan lalu.",tidak_minat
+"Nomor telepon tidak aktif dan tidak bisa dihubungi.",tidak_minat
+"Sudah tidak menjual material bangunan lagi.",tidak_minat
+"Menolak ditemui oleh sales dan meminta pulang.",tidak_minat
+"Tidak ada anggaran untuk menambah stok baru.",tidak_minat
+"Pemilik tidak mau menerima sales baru dari distributor mana pun.",tidak_minat
+"Toko pindah dan alamat barunya tidak diketahui.",tidak_minat
+"Ditolak karena segmentasi produk tidak cocok.",tidak_minat

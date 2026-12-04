@@ -1,0 +1,62 @@
+[
+  {
+    "ID": "VIS-MX4E7583-01BIT",
+    "Toko": "Toko Sejahtera",
+    "Status": "Prospek",
+    "Catatan": "Owner tertarik dengan harga grosir kawat bendrat dan paku, minta dikirimkan brosur serta pricelist minggu depan."
+  },
+  {
+    "ID": "VIS-MX4E7583-02HW0",
+    "Toko": "Bangunan Jaya",
+    "Status": "Order Pertama",
+    "Catatan": "Closing order pertama untuk cat tembok eksterior dan selang air. Minta pengiriman maksimal hari Jumat pagi."
+  },
+  {
+    "ID": "VIS-MX4E7583-03GR0",
+    "Toko": "Ud Sejahtera Makmur",
+    "Status": "Order Pertama",
+    "Catatan": "Sepakat ambil paket perdana PVC board 10 lembar untuk display toko. Pembayaran tempo 14 hari disetujui."
+  },
+  {
+    "ID": "VIS-MX4E7583-044C4",
+    "Toko": "Mitra Bangunan",
+    "Status": "Repeat Order",
+    "Catatan": "Restock rutin kawat loket dan mortar. Toko mengeluhkan stok kompetitor sering kosong, peluang untuk tambah kuantitas."
+  },
+  {
+    "ID": "VIS-MX4E7583-050DK",
+    "Toko": "Cv Maju Bersama",
+    "Status": "Prospek",
+    "Catatan": "Sudah bertemu kepala gudang, saat ini masih terikat kontrak supplier cat lama hingga bulan depan. Follow up akhir bulan."
+  },
+  {
+    "ID": "VIS-MX4E7583-06BZM",
+    "Toko": "Toko Sumber Rejeki",
+    "Status": "Order Pertama",
+    "Catatan": "Order perdana paku kayu berbagai ukuran dan kawat tali. Pemilik toko minta dibantu pemasangan spanduk promo."
+  },
+  {
+    "ID": "VIS-MX4E7583-07PQH",
+    "Toko": "Grosir Nusantara",
+    "Status": "Repeat Order",
+    "Catatan": "Pemesanan ulang cat pelapis anti bocor menjelang musim hujan. Meminta diskon tambahan jika ambil 2 palet."
+  },
+  {
+    "ID": "VIS-MX4E7583-08KU9",
+    "Toko": "Retra Bangunan",
+    "Status": "Order Pertama",
+    "Catatan": "Deal order pertama setelah uji coba sampel selang Trilliun. Toko punya jaringan tukang lokal yang potensial diajak gathering."
+  },
+  {
+    "ID": "VIS-MX4E7583-09X66",
+    "Toko": "Toko Harapan",
+    "Status": "Prospek",
+    "Catatan": "Toko baru buka di area Kediri, butuh suplai lengkap material dasar (paku, kawat, mortar). Minta survei ulang bawa sampel fisik."
+  },
+  {
+    "ID": "VIS-MX4E7583-10PL3",
+    "Toko": "Bata Indah",
+    "Status": "Repeat Order",
+    "Catatan": "Repeat order ke-3 bulan ini untuk PVC board dan cat. Pembayaran selalu tepat waktu, layak dinaikkan limit kreditnya."
+  }
+]
