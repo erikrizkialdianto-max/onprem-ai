@@ -1,79 +1,117 @@
-# Belajar AI dari 0 — Computer Vision & NLP
+# Applied AI Portfolio — NLP & Local RAG
 
-Folder ini adalah ruang latihanmu. Setiap pelajaran punya file yang bisa langsung dijalankan.
+Dua modul AI yang berjalan dan **diukur**, dibangun di atas data operasional
+nyata dari sebuah sistem pelaporan lapangan (BD Workspace).
+
+Latar belakang: 8+ tahun di IT support & infrastruktur (Linux, PHP, MySQL,
+API). Repo ini adalah bukti transisi ke **applied AI**: bukan sertifikat, tapi
+kode yang bisa dijalankan, metrik yang bisa diperiksa, dan batasan yang
+ditulis terbuka.
+
+---
+
+## Proyek
+
+| # | Proyek | Jenis | Stack | Hasil terukur |
+|---|---|---|---|---|
+| 1 | [Klasifikasi catatan kunjungan](project-nlp/) | NLP — text classification | Python, scikit-learn, TF-IDF, Logistic Regression | Macro-F1 **0.73**, akurasi uji **72.7%** (data sintetis, lihat catatan) |
+| 2 | [Asisten dokumen lokal](project-rag/) | RAG — hybrid retrieval | Python, model2vec embeddings, TF-IDF, HTTP API | **91.7%** jawaban benar pada set uji bersih |
+
+### 1. NLP — Auto-tag catatan kunjungan
+
+Catatan sales otomatis diberi 5 label: `closing`, `follow_up`, `harga`,
+`kompetitor`, `tidak_minat`.
+
+- TF-IDF (kata 1–2 gram + karakter 3–5 gram) + Logistic Regression
+- Evaluasi: stratified train/test split, 5-fold cross-validation, confusion matrix
+- Dilayani lewat endpoint HTTP `/predict` (JSON, CORS)
+- Contoh: `"Owner minta pricelist minggu depan"` -> `follow_up` (67%)
+
+**Jujur:** 75 dari 85 baris dataset adalah data sintetis buatan sendiri untuk
+belajar. Angka 72.7% belum layak disebut performa produksi. Untuk itu perlu
+300–500 catatan asli berlabel.
+
+### 2. RAG — Asisten dokumen lokal
+
+Menjawab pertanyaan dari SOP, kebijakan keamanan, katalog produk, dan FAQ —
+**selalu dengan sitasi**, dan menolak bila jawabannya tidak ada.
+
+```
+skor = 0.55·embedding + 0.20·TF-IDF + 0.20·cakupan kata (IDF) + 0.05·cocok judul
+```
+
+- Chunking mengikuti **judul Markdown**, bukan potongan karakter buta
+- Embedding statis 256 dimensi (model2vec) — jalan tanpa GPU/PyTorch
+- Endpoint HTTP `/ask` dengan JSON + sitasi
+- Semua proses lokal; tidak ada dokumen yang dikirim ke API pihak ketiga
+
+**Jujur:** pada set uji bersih (tidak dipakai tuning) hasilnya **91.7%**.
+Dua pertanyaan jebakan yang seharusnya ditolak justru lolos, karena kata umum
+seperti "pemilik" dan "tahun" muncul di dokumen. Perbaikan yang benar adalah
+cross-encoder reranker atau LLM judge — belum dikerjakan. Detail lengkap ada di
+[project-rag/README.md](project-rag/README.md).
+
+---
 
 ## Cara menjalankan
 
 ```powershell
-cd C:\Users\EliteBook\belajar-ai
-python lesson01\01_nlp_dari_nol.py
-python lesson01\02_cv_dari_nol.py
+git clone https://github.com/erikrizkialdianto-max/belajar-ai.git
+cd belajar-ai
+python -m pip install scikit-learn pandas numpy joblib model2vec
+
+# Proyek 1 — NLP
+python project-nlp\train.py
+python project-nlp\predict.py "owner minta diskon tambahan"
+
+# Proyek 2 — RAG
+python project-rag\rag\ingest.py
+python project-rag\run_demo.py
+python project-rag\eval_bersih.py
+
+# Endpoint
+python project-nlp\serve.py     # http://localhost:8787/predict
+python project-rag\rag\serve.py # http://localhost:8788/ask
 ```
 
 ---
 
-## Peta belajar (12 minggu, ±1 jam/hari)
+## Prinsip kerja
 
-### Fase 0 — Fondasi (Minggu 1)
-Tujuan: paham bahwa **AI = matematika + data**, bukan sihir.
-
-- Data itu angka: teks -> token -> angka; gambar -> pixel -> matriks
-- numpy: array, shape, operasi matriks
-- Fungsi: input -> proses -> output
-
-Latihan: `lesson01/`
-
-### Fase 1 — Dasar Machine Learning (Minggu 2–4)
-- Supervised learning: fitur (X) dan label (y)
-- Train / validation / test split
-- Loss, gradient descent, overfitting
-- Metrik: accuracy, precision, recall, F1, confusion matrix
-- Model klasik: Naive Bayes, Logistic Regression, Decision Tree
-
-Proyek: klasifikasi teks/angka sederhana.
-
-### Fase 2 — NLP (Minggu 5–7)
-- Tokenisasi, stopword, stemming (Bahasa Indonesia)
-- Bag of Words -> TF-IDF
-- Klasifikasi teks: sentimen, spam, kategori keluhan
-- Embeddings & semantic search
-- RAG (Retrieval-Augmented Generation): dokumen -> potongan -> cari -> jawab
-- Evaluasi NLP: F1, RAGAS, deteksi halusinasi
-
-Proyek: classifier keluhan pelanggan + pencarian semantik.
-
-### Fase 3 — Computer Vision (Minggu 8–10)
-- Gambar = matriks (H x W x C)
-- Konvolusi & filter (edge, blur)
-- CNN: kenapa lebih baik dari fully-connected untuk gambar
-- Transfer learning (pakai model pra-latih)
-- Deteksi objek (YOLO), segmentasi
-- OCR / document AI
-
-Proyek: klasifikasi gambar atau deteksi objek sederhana.
-
-### Fase 4 — Multimodal & Deploy (Minggu 11–12)
-- Vision-Language Model (gambar + teks)
-- Menyambung model ke aplikasi web (API)
-- Optimasi: latency, biaya, ukuran model
-- Etika & keterbatasan model
-
-Proyek akhir: satu aplikasi kecil end-to-end (web + model).
+1. **Ukur, jangan menebak.** Setiap model punya angka, bukan klaim.
+2. **Pisahkan set uji.** Set pengembangan dipakai menyetel; set bersih hanya
+   dijalankan sekali. Tanpa ini, "100%" hanya berarti "saya sudah melihat
+   jawabannya".
+3. **Tulis batasnya.** Bagian "jujur" di setiap README menjelaskan apa yang
+   belum terbukti.
+4. **Keamanan sejak awal.** Token di server, bukan di browser; dokumen tidak
+   keluar dari mesin.
 
 ---
 
-## Prinsip belajar yang saya pegang
+## Struktur
 
-1. **Konsep dulu, library kemudian.** Kalau paham cara kerja, ganti library jadi mudah.
-2. **Satu pelajaran = satu file yang jalan.** Tidak ada teori tanpa praktik.
-3. **Error itu bagian dari belajar.** Baca pesan error, jangan takut.
-4. **Ukur, jangan menebak.** Setiap model diuji dengan metrik.
+```
+belajar-ai/
+├── project-nlp/     # klasifikasi teks + endpoint /predict
+├── project-rag/     # hybrid retrieval + endpoint /ask
+├── lesson01/        # NLP & CV dari nol (numpy, tanpa library ML)
+├── ROADMAP.md       # rencana belajar 12 minggu
+└── README.md
+```
 
 ---
 
-## Catatan lingkungan
+## Lingkungan
 
-- Python 3.14.7
-- Sudah terpasang: numpy, pandas, Pillow
-- Belum: scikit-learn, matplotlib, opencv, torch
-- Kita tambah saat dibutuhkan, satu per satu.
+- Python 3.14.7 (Windows)
+- scikit-learn, pandas, numpy, joblib, model2vec
+- Tanpa GPU, tanpa PyTorch, tanpa layanan AI berbayar
+
+## Langkah berikutnya
+
+1. Cross-encoder / LLM judge untuk menolak pertanyaan yang tidak terjawab.
+2. Vector store sungguhan (Qdrant) + PostgreSQL untuk metadata & hak akses.
+3. Generator LLM lokal (llama.cpp / Ollama) dengan sitasi wajib.
+4. Agent read-only + persetujuan manusia untuk aksi tulis.
+5. Red-team: prompt injection, cross-document retrieval, data exfiltration.
