@@ -2,7 +2,10 @@
 Endpoint RAG sederhana (tanpa framework).
 
 Jalankan:  python project-rag/rag/serve.py
-Uji:       POST http://localhost:8788/ask  {"pertanyaan": "..."}
+Uji:       POST http://localhost:8788/ask  {"pertanyaan": "...", "mode": "llm"}
+
+mode: "ekstraktif" (default, cepat) atau "llm" (Ollama, lebih lambat tapi
+menjawab dengan kalimat sendiri dan menolak pertanyaan di luar dokumen).
 """
 
 import json
@@ -35,7 +38,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            self._kirim(200, {"ok": True, "layanan": "rag-lokal", "generator": "ekstraktif"})
+            self._kirim(200, {
+                "ok": True,
+                "layanan": "rag-lokal",
+                "mode": ["ekstraktif", "llm"],
+            })
         else:
             self._kirim(404, {"ok": False, "error": "not found"})
 
@@ -56,8 +63,13 @@ class Handler(BaseHTTPRequestHandler):
             self._kirim(400, {"ok": False, "error": "field 'pertanyaan' wajib diisi"})
             return
 
-        hasil = jawab(pertanyaan, k=int(data.get("k") or 4))
-        hasil.pop("konteks", None)  # endpoint publik tidak perlu membocorkan seluruh konteks
+        mode = str(data.get("mode") or "ekstraktif").lower()
+        if mode == "llm":
+            from generate import jawab_llm
+            hasil = jawab_llm(pertanyaan, k=int(data.get("k") or 4))
+        else:
+            hasil = jawab(pertanyaan, k=int(data.get("k") or 4))
+            hasil.pop("konteks", None)  # jangan bocorkan seluruh konteks
         self._kirim(200, hasil)
 
     def log_message(self, *args):

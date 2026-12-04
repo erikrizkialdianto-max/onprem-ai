@@ -48,8 +48,14 @@ skor = 0.55·embedding + 0.20·TF-IDF + 0.20·cakupan kata (IDF) + 0.05·cocok j
 **Jujur:** pada set uji bersih (tidak dipakai tuning) hasilnya **91.7%**.
 Dua pertanyaan jebakan yang seharusnya ditolak justru lolos, karena kata umum
 seperti "pemilik" dan "tahun" muncul di dokumen. Perbaikan yang benar adalah
-cross-encoder reranker atau LLM judge — belum dikerjakan. Detail lengkap ada di
+cross-encoder reranker atau LLM judge. Detail lengkap ada di
 [project-rag/README.md](project-rag/README.md).
+
+**Benchmark LLM lokal:** saya juga menambahkan generator `qwen2.5:1.5b` lewat
+Ollama. Hasilnya **lebih buruk** dari mode ekstraktif (9/12 vs 11/12, ~15 detik
+per pertanyaan) dan pernah **berhalusinasi** satu angka yang tidak ada di
+dokumen. Karena itu mode default tetap ekstraktif, dan hasil benchmark-nya
+ditulis terbuka — bukan disembunyikan.
 
 ---
 
@@ -58,7 +64,7 @@ cross-encoder reranker atau LLM judge — belum dikerjakan. Detail lengkap ada d
 ```powershell
 git clone https://github.com/erikrizkialdianto-max/belajar-ai.git
 cd belajar-ai
-python -m pip install scikit-learn pandas numpy joblib model2vec
+python -m pip install -r requirements.txt
 
 # Proyek 1 — NLP
 python project-nlp\train.py
@@ -68,6 +74,10 @@ python project-nlp\predict.py "owner minta diskon tambahan"
 python project-rag\rag\ingest.py
 python project-rag\run_demo.py
 python project-rag\eval_bersih.py
+
+# Opsional: mode LLM lokal (butuh Ollama + model terunduh)
+ollama pull qwen2.5:1.5b
+python project-rag\eval_llm.py
 
 # Endpoint
 python project-nlp\serve.py     # http://localhost:8787/predict
@@ -94,8 +104,9 @@ python project-rag\rag\serve.py # http://localhost:8788/ask
 ```
 belajar-ai/
 ├── project-nlp/     # klasifikasi teks + endpoint /predict
-├── project-rag/     # hybrid retrieval + endpoint /ask
+├── project-rag/     # hybrid retrieval + endpoint /ask (ekstraktif / LLM)
 ├── lesson01/        # NLP & CV dari nol (numpy, tanpa library ML)
+├── requirements.txt # dependensi (tanpa PyTorch)
 ├── ROADMAP.md       # rencana belajar 12 minggu
 └── README.md
 ```
@@ -110,8 +121,12 @@ belajar-ai/
 
 ## Langkah berikutnya
 
-1. Cross-encoder / LLM judge untuk menolak pertanyaan yang tidak terjawab.
-2. Vector store sungguhan (Qdrant) + PostgreSQL untuk metadata & hak akses.
-3. Generator LLM lokal (llama.cpp / Ollama) dengan sitasi wajib.
-4. Agent read-only + persetujuan manusia untuk aksi tulis.
-5. Red-team: prompt injection, cross-document retrieval, data exfiltration.
+1. **Reranker cross-encoder** — akar dari 2 dari 4 kegagalan mode LLM.
+2. **Groundedness check** — tolak kalimat yang tidak ada di konteks.
+3. Vector store sungguhan (Qdrant) + PostgreSQL untuk metadata & hak akses.
+4. Model 7B+ / GPU supaya generator layak dipakai interaktif.
+5. Agent read-only + persetujuan manusia untuk aksi tulis.
+6. Red-team: prompt injection, cross-document retrieval, data exfiltration.
+
+Sudah dicoba dan **tidak** dipakai: generator `qwen2.5-coder:1.5b` dan
+`qwen2.5:1.5b` (lihat benchmark di [project-rag/README.md](project-rag/README.md)).

@@ -56,6 +56,60 @@ dengan menaikkan ambang — menaikkan ambang akan ikut menolak pertanyaan sah.
 
 ---
 
+## Generator LLM lokal: hasil benchmark (dan mengapa saya TIDAK memakainya sebagai default)
+
+Mode LLM menambah tiga hal: jawaban berupa kalimat sendiri, gerbang topik, dan
+pengukuran latency. Hasilnya di mesin ini (i5-6300U, RAM 8 GB, tanpa GPU):
+
+| Mode | Jawaban benar | Penolakan benar | Rata-rata | Median |
+|---|---|---|---|---|
+| Ekstraktif (default) | **11/12 (91,7%)** | 0/2 | < 0,1 detik | < 0,1 detik |
+| LLM `qwen2.5:1.5b` | 9/12 (75,0%) | **1/2** | **15,3 detik** | **14,4 detik** |
+
+**Kesimpulan jujur: untuk korpus sekecil ini, LLM 1,5B di CPU belum layak
+mengalahkan kutipan langsung.** Mode LLM tetap disediakan lewat
+`"mode": "llm"`, tapi default-nya ekstraktif.
+
+Latency tidak stabil: pada mesin yang sama saya melihat **14–45 detik** per
+pertanyaan tergantung beban CPU. Untuk pemakaian interaktif, itu sudah terlalu
+lambat tanpa GPU.
+
+### Empat kegagalan yang tercatat
+
+1. **Halusinasi.** Untuk "Apa tanda skema Google Sheet perlu diperbarui?",
+   model menjawab *"perlu diperbarui jika data lokal di browser bertahan lebih
+   dari 24 jam"*. Angka 24 jam **tidak ada** di dokumen mana pun. Ini bukti
+   bahwa instruksi "jangan menambah informasi luar" tidak cukup untuk model kecil.
+2. **Salah ambil konteks.** "Bagaimana mengembalikan data kalau hilang?"
+   dijawab dengan mekanisme antrean offline (bagian sinkronisasi), bukan
+   pemulihan data. Akar masalahnya di retrieval, bukan di generator.
+3. **Hakim topik tidak stabil.** Pertanyaan ya/tidak ("boleh menyimpan token di
+   JavaScript?") sering dinilai "tidak ada informasi" karena model mencampur
+   "jawabannya tidak" dengan "tidak ada jawaban". Dengan `temperature: 0` pun
+   keputusan bisa berubah antar-jalan.
+4. **Hasil tidak deterministik.** Soal "Apa yang terjadi kalau produk baru tidak
+   memenuhi target?" **gagal** saat eval (jawaban tidak memuat kata "dihentikan")
+   tapi **benar** ketika dijalankan ulang manual dengan soal yang sama. Artinya
+   `temperature: 0` tidak menjamin output identik di CPU — satu angka eval
+   tunggal bukan bukti yang bisa diulang persis. Ini alasan tambahan untuk tidak
+   menjadikannya default.
+
+### Model yang dicoba
+
+| Model | Catatan |
+|---|---|
+| `qwen2.5-coder:1.5b` | sering menulis hanya `[1]` atau mengulang pertanyaan; tidak dipakai |
+| `qwen2.5:1.5b` | jauh lebih baik, tapi masih berhalusinasi pada pertanyaan "tanda/gejala" |
+
+### Yang benar-benar dibutuhkan untuk produksi
+
+1. **Reranker** (cross-encoder) untuk memperbaiki retrieval sebelum generator.
+2. **Groundedness check**: verifikasi setiap kalimat jawaban benar-benar ada di konteks.
+3. **Model lebih besar** (7B+) atau server dengan GPU — 1,5B di CPU terlalu lemah.
+4. **Set uji lebih besar** (100+ pertanyaan) supaya selisih 2 soal tidak dianggap signifikan.
+
+---
+
 ## Struktur
 
 ```
@@ -64,12 +118,14 @@ project-rag/
 ├── rag/
 │   ├── ingest.py            # chunking per judul + embedding + TF-IDF
 │   ├── rag.py               # retrieval hybrid + penyusunan jawaban + sitasi
-│   └── serve.py             # endpoint HTTP /ask
+│   ├── generate.py          # generator LLM lokal (Ollama) + gerbang topik
+│   └── serve.py             # endpoint HTTP /ask (mode ekstraktif / llm)
 ├── storage/index.joblib     # index (dibuat ulang oleh ingest.py)
 ├── run_demo.py              # demo 6 pertanyaan
 ├── eval.py                  # set pengembangan
 ├── eval_heldout.py          # set held-out pertama
 ├── eval_bersih.py           # set final, sekali jalan
+├── eval_llm.py              # bandingkan ekstraktif vs LLM di soal yang sama
 └── README.md
 ```
 
@@ -91,14 +147,24 @@ python project-rag\eval.py
 python project-rag\eval_heldout.py
 python project-rag\eval_bersih.py
 
-# 4. Endpoint
+# 4. Endpoint (mode ekstraktif, default)
 python project-rag\rag\serve.py
+
+# 5. Opsional: mode LLM lewat Ollama (butuh `ollama serve` + model terunduh)
+ollama pull qwen2.5:1.5b
+python project-rag\rag\serve.py     # lalu kirim {"mode": "llm"} di body
+python project-rag\eval_llm.py      # bandingkan ekstraktif vs LLM
 ```
 
 Uji endpoint:
 
 ```powershell
 $body = @{ pertanyaan = "Bagaimana cara melindungi token API?" } | ConvertTo-Json
+Invoke-RestMethod -Uri "http://localhost:8788/ask" -Method Post `
+  -ContentType "application/json" -Body $body
+
+# mode LLM (lebih lambat, ~15 detik/pertanyaan di CPU)
+$body = @{ pertanyaan = "Bagaimana cara melindungi token API?"; mode = "llm" } | ConvertTo-Json
 Invoke-RestMethod -Uri "http://localhost:8788/ask" -Method Post `
   -ContentType "application/json" -Body $body
 ```
@@ -138,8 +204,8 @@ Pertanyaan di luar dokumen:
 
 ## Batasan
 
-- **Belum ada LLM.** Jawaban = kutipan chunk teratas, bukan kalimat yang
-  dihasilkan. Ini disengaja: generator tidak akan menolong kalau retrieval salah.
+- **Mode default ekstraktif.** Jawaban = kutipan chunk teratas. Mode LLM ada,
+  tapi (lihat benchmark di atas) belum lebih baik pada mesin ini.
 - **Korpus kecil** (4 dokumen, 25 chunk). Angka di atas tidak otomatis berlaku
   untuk 10.000 dokumen.
 - **Deteksi "tidak ditemukan" masih lemah** (0 dari 2 pada uji adversarial).
@@ -150,9 +216,10 @@ Pertanyaan di luar dokumen:
 
 ## Roadmap (urut, sesuai fase di lowongan)
 
-1. **Cross-encoder / LLM judge** untuk menolak pertanyaan yang tidak terjawab.
-2. **Qdrant** sebagai vector store sungguhan (menggantikan matriks numpy).
-3. **PostgreSQL** untuk metadata + filter hak akses per dokumen.
-4. **Generator LLM lokal** (llama.cpp / Ollama) dengan prompt yang mewajibkan sitasi.
-5. **Agent read-only** + persetujuan manusia untuk aksi tulis.
-6. **Red-team**: prompt injection, cross-document retrieval, data exfiltration.
+1. **Reranker (cross-encoder)** untuk memperbaiki retrieval - akar dari 2 dari 4 kegagalan.
+2. **Groundedness check** untuk menolak jawaban yang tidak ada di konteks.
+3. **Qdrant** sebagai vector store sungguhan (menggantikan matriks numpy).
+4. **PostgreSQL** untuk metadata + filter hak akses per dokumen.
+5. **Model 7B+ / GPU** untuk generator yang layak produksi.
+6. **Agent read-only** + persetujuan manusia untuk aksi tulis.
+7. **Red-team**: prompt injection, cross-document retrieval, data exfiltration.

@@ -1,0 +1,18 @@
+# Dependensi Python (diuji di Python 3.14, Windows, tanpa GPU)
+#
+# Install:  python -m pip install -r requirements.txt
+#
+# Catatan: torch TIDAK dibutuhkan. Embedding memakai model2vec (statis),
+# jadi tidak ada PyTorch/transformers di sini.
+
+numpy==2.5.3
+pandas==3.0.6
+scikit-learn==1.9.1
+joblib==1.6.0
+pypdf==6.21.4
+model2vec==0.11.0
+Pillow==12.3.0
+
+# Opsional, bukan paket pip:
+#   Ollama (https://ollama.com) hanya diperlukan untuk `mode: "llm"`.
+#   Model yang dipakai benchmark: ollama pull qwen2.5:1.5b
