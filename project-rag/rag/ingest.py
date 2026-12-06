@@ -103,14 +103,19 @@ def bangun_index():
 
     chunks = []
     for sumber, teks in dokumen:
+        # Penomoran harus unik per dokumen. Sebelumnya nomor reset di setiap
+        # judul, sehingga beberapa chunk berbagi id yang sama
+        # (mis. faq_operasional.md#0) dan lookup berdasarkan id jadi salah.
+        nomor = 0
         for judul, baris in bagian_markdown(teks):
-            for i, potongan in enumerate(pecah_bagian(judul, baris)):
+            for potongan in pecah_bagian(judul, baris):
                 chunks.append({
-                    "id": f"{sumber}#{i}",
+                    "id": f"{sumber}#{nomor}",
                     "source": sumber,
                     "heading": judul,
                     "text": potongan,
                 })
+                nomor += 1
 
     teks_vektor = [f"{c['heading']}. {c['text']}" for c in chunks]
 

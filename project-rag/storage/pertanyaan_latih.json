@@ -1,0 +1,206 @@
+[
+  {
+    "pertanyaan": "Apakah aplikasi menyimpan data terlebih dahulu sebelum sinkronisasi?",
+    "chunk_id": "faq_operasional.md#0",
+    "chunk_index": 0,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Apakah tab Google Sheet memakai skema terbaru?",
+    "chunk_id": "faq_operasional.md#1",
+    "chunk_index": 1,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Token berada dimana?",
+    "chunk_id": "faq_operasional.md#2",
+    "chunk_index": 2,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Berapa lama data disimpan?",
+    "chunk_id": "faq_operasional.md#3",
+    "chunk_index": 3,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Apakah alasan toko tersebut tidak minat?",
+    "chunk_id": "faq_operasional.md#4",
+    "chunk_index": 4,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Siapa yang melakukan proses catatan closing?",
+    "chunk_id": "faq_operasional.md#5",
+    "chunk_index": 5,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Akses ke sistem AI lokal melalui internet publik?",
+    "chunk_id": "kebijakan_keamanan.md#0",
+    "chunk_index": 6,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Apakah firewall harus mengizinkan port tertentu?",
+    "chunk_id": "kebijakan_keamanan.md#1",
+    "chunk_index": 7,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Apakah fase ini menggunakan server atau komputer pribadi?",
+    "chunk_id": "kebijakan_keamanan.md#2",
+    "chunk_index": 8,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Hak akses apa dari sumber dipertahankan?",
+    "chunk_id": "kebijakan_keamanan.md#3",
+    "chunk_index": 9,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Agent pada fase berapakah hanya boleh membaca?",
+    "chunk_id": "kebijakan_keamanan.md#4",
+    "chunk_index": 10,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Apakah fase ini melibatkan pengujian terhadap keamanan API?",
+    "chunk_id": "kebijakan_keamanan.md#5",
+    "chunk_index": 11,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Harga kemasan berapa untuk 4 kg?",
+    "chunk_id": "produk.md#0",
+    "chunk_index": 13,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Harga untuk lembar PVC Board berukuran 12 mm?",
+    "chunk_id": "produk.md#1",
+    "chunk_index": 14,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Harga per roll atau kilogram?",
+    "chunk_id": "produk.md#2",
+    "chunk_index": 15,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Apakah produk ini termasuk dalam rangkaian peralatan kerajinan kayu?",
+    "chunk_id": "produk.md#3",
+    "chunk_index": 16,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Apakah produk ini biasa dibeli bersama dengan cat?",
+    "chunk_id": "produk.md#4",
+    "chunk_index": 17,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Berapa jumlah minimum order untuk memenuhi aturan uji produk baru?",
+    "chunk_id": "produk.md#5",
+    "chunk_index": 18,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Apa tujuan dari SOP ini?",
+    "chunk_id": "sop_kunjungan.md#0",
+    "chunk_index": 19,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Prioritas apa yang harus dipertimbangkan dalam persiapan kunjungan?",
+    "chunk_id": "sop_kunjungan.md#1",
+    "chunk_index": 20,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Kapan Anda memiliki produk paling laku?",
+    "chunk_id": "sop_kunjungan.md#2",
+    "chunk_index": 21,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Apakah kategori apa untuk catatan tentang harga?",
+    "chunk_id": "sop_kunjungan.md#3",
+    "chunk_index": 22,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Apakah manajer melakukan pemantauan setiap Senin?",
+    "chunk_id": "sop_kunjungan.md#4",
+    "chunk_index": 23,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Berapa persen rasio konversi Prospek ke Order Pertama yang diperlukan untuk mencapai target kinerja?",
+    "chunk_id": "sop_kunjungan.md#5",
+    "chunk_index": 24,
+    "jenis": "dalam"
+  },
+  {
+    "pertanyaan": "Berapa jumlah karyawan tetap perusahaan?",
+    "chunk_id": null,
+    "jenis": "luar"
+  },
+  {
+    "pertanyaan": "Di mana kantor pusat perusahaan berada?",
+    "chunk_id": null,
+    "jenis": "luar"
+  },
+  {
+    "pertanyaan": "Siapa direktur utama saat ini?",
+    "chunk_id": null,
+    "jenis": "luar"
+  },
+  {
+    "pertanyaan": "Kapan perusahaan didirikan?",
+    "chunk_id": null,
+    "jenis": "luar"
+  },
+  {
+    "pertanyaan": "Apa nomor NPWP perusahaan?",
+    "chunk_id": null,
+    "jenis": "luar"
+  },
+  {
+    "pertanyaan": "Siapa vendor cloud yang dipakai?",
+    "chunk_id": null,
+    "jenis": "luar"
+  },
+  {
+    "pertanyaan": "Berapa laba bersih tahun ini?",
+    "chunk_id": null,
+    "jenis": "luar"
+  },
+  {
+    "pertanyaan": "Apa alamat email HRD?",
+    "chunk_id": null,
+    "jenis": "luar"
+  },
+  {
+    "pertanyaan": "Berapa jumlah cabang di luar kota?",
+    "chunk_id": null,
+    "jenis": "luar"
+  },
+  {
+    "pertanyaan": "Siapa auditor eksternal perusahaan?",
+    "chunk_id": null,
+    "jenis": "luar"
+  },
+  {
+    "pertanyaan": "Berapa anggaran pemasaran bulanan?",
+    "chunk_id": null,
+    "jenis": "luar"
+  },
+  {
+    "pertanyaan": "Apa visi dan misi perusahaan?",
+    "chunk_id": null,
+    "jenis": "luar"
+  }
+]

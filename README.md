@@ -57,6 +57,13 @@ per pertanyaan) dan pernah **berhalusinasi** satu angka yang tidak ada di
 dokumen. Karena itu mode default tetap ekstraktif, dan hasil benchmark-nya
 ditulis terbuka — bukan disembunyikan.
 
+**Reranker yang dipelajari:** saya juga melatih reranker (LogisticRegression
+pada 12 fitur pasangan pertanyaan–chunk, 288 pasangan latih). Hasilnya juga
+**negatif**: baseline sudah 12/12 pada rank-1, jadi tidak ada yang bisa
+diperbaiki, dan reranker justru menurunkan jawaban benar menjadi 10/12.
+Kegagalan sebenarnya bukan urutan, tapi *answerability*. Detail dan angkanya di
+[project-rag/README.md](project-rag/README.md).
+
 ---
 
 ## Cara menjalankan
@@ -121,7 +128,8 @@ belajar-ai/
 
 ## Langkah berikutnya
 
-1. **Reranker cross-encoder** — akar dari 2 dari 4 kegagalan mode LLM.
+1. **Model answerability** dari pertanyaan manusia — akar masalah penolakan.
+   Reranker learning-to-rank sudah dicoba dan tidak menolong (lihat di atas).
 2. **Groundedness check** — tolak kalimat yang tidak ada di konteks.
 3. Vector store sungguhan (Qdrant) + PostgreSQL untuk metadata & hak akses.
 4. Model 7B+ / GPU supaya generator layak dipakai interaktif.
@@ -129,4 +137,5 @@ belajar-ai/
 6. Red-team: prompt injection, cross-document retrieval, data exfiltration.
 
 Sudah dicoba dan **tidak** dipakai: generator `qwen2.5-coder:1.5b` dan
-`qwen2.5:1.5b` (lihat benchmark di [project-rag/README.md](project-rag/README.md)).
+`qwen2.5:1.5b` (lihat benchmark di [project-rag/README.md](project-rag/README.md)),
+serta reranker learning-to-rank pada 25 chunk.

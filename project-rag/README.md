@@ -110,6 +110,57 @@ lambat tanpa GPU.
 
 ---
 
+## Reranker yang dipelajari: hasilnya NEGATIF (dan kenapa saya berhenti)
+
+Bobot hybrid di `rag.py` (0.55/0.20/0.20/0.05) saya pilih manual. Pertanyaan
+wajar: kalau bobotnya *dipelajari* dari data, apakah lebih baik?
+
+**Setup.** Setiap chunk dibuatkan satu pertanyaan oleh LLM lokal (24 pertanyaan),
+ditambah 12 pertanyaan jebakan. Kandidat diambil dari retrieval hybrid
+(hard negative), label positif = chunk sumber. 288 pasangan, 12 fitur
+(embedding, TF-IDF, coverage IDF, kecocokan judul, bigram, LCS, IDF kata yang
+hilang, panjang chunk, skor hybrid, selisih skor, peringkat), LogisticRegression
+dengan `GroupKFold` per pertanyaan.
+
+| Ukuran | Baseline hybrid | Hybrid + reranker |
+|---|---|---|
+| Rank-1 sumber (set bersih) | **12/12** | **12/12** |
+| Jawaban benar (set bersih) | **11/12 (91,7%)** | 10/12 (83,3%) |
+| Jebakan ditolak | 0/2 | 0/2 |
+| Cross-validation rank-1 | — | 23/24 (95,8%) |
+| CV: recall dalam-domain / jebakan ditolak | — | 100% / 100% |
+
+**Kenapa gagal.** Dua alasan yang bisa diukur:
+
+1. **Tidak ada ruang perbaikan.** Baseline sudah menempatkan sumber yang benar
+   di peringkat 1 untuk **12 dari 12** soal. Reranker tidak bisa memperbaiki
+   urutan yang sudah benar — ia hanya bisa merusaknya, dan itu yang terjadi
+   (satu soal jadi ditolak).
+2. **Masalahnya bukan urutan, tapi "bisa dijawab atau tidak".** Probabilitas
+   tertinggi tumpang tindih: dalam-domain **0,49–1,00**, jebakan **0,54** dan
+   **0,81**. Tidak ada ambang yang memisahkan keduanya.
+
+**Pelajaran metodologi.** CV terlihat bagus (rank-1 95,8%, jebakan ditolak
+100%) tapi **tidak berpindah ke soal buatan manusia**. Pertanyaan latih dibuat
+LLM dari teks chunk, jadi distribusinya terlalu mirip teks sumber. Angka CV
+pada 24 pertanyaan sintetis bukan bukti.
+
+**Status.** Kode tetap ada (`rag/rerank.py`, `train_reranker.py`,
+`eval_rerank.py`) sebagai eksperimen yang bisa dijalankan ulang, **bukan**
+default. Yang benar-benar dibutuhkan adalah penilai *answerability* pada
+pasangan (pertanyaan, konteks) yang dilatih dari pertanyaan manusia — bukan
+reranker pada korpus 25 chunk.
+
+### Bug yang ditemukan saat mengerjakan ini
+
+`ingest.py` memberi nomor chunk yang **reset di setiap judul**, sehingga
+beberapa chunk berbagi `id` yang sama (mis. `faq_operasional.md#0`). Untuk
+sitasi tidak fatal, tapi untuk label latih fatal: semua pertanyaan menunjuk
+chunk pertama. Sudah diperbaiki (nomor unik per dokumen) dan index dibangun
+ulang.
+
+---
+
 ## Struktur
 
 ```
@@ -119,13 +170,17 @@ project-rag/
 │   ├── ingest.py            # chunking per judul + embedding + TF-IDF
 │   ├── rag.py               # retrieval hybrid + penyusunan jawaban + sitasi
 │   ├── generate.py          # generator LLM lokal (Ollama) + gerbang topik
+│   ├── rerank.py            # reranker learning-to-rank (eksperimen, bukan default)
 │   └── serve.py             # endpoint HTTP /ask (mode ekstraktif / llm)
 ├── storage/index.joblib     # index (dibuat ulang oleh ingest.py)
+├── storage/pertanyaan_latih.json  # 36 pertanyaan latih reranker (ikut repo)
 ├── run_demo.py              # demo 6 pertanyaan
 ├── eval.py                  # set pengembangan
 ├── eval_heldout.py          # set held-out pertama
 ├── eval_bersih.py           # set final, sekali jalan
 ├── eval_llm.py              # bandingkan ekstraktif vs LLM di soal yang sama
+├── eval_rerank.py           # bandingkan baseline vs reranker
+├── train_reranker.py        # buat data latih + latih reranker
 └── README.md
 ```
 
@@ -154,6 +209,11 @@ python project-rag\rag\serve.py
 ollama pull qwen2.5:1.5b
 python project-rag\rag\serve.py     # lalu kirim {"mode": "llm"} di body
 python project-rag\eval_llm.py      # bandingkan ekstraktif vs LLM
+
+# 6. Eksperimen reranker (hasil negatif, lihat bagian di atas)
+python project-rag\train_reranker.py --buat   # sekali, butuh Ollama
+python project-rag\train_reranker.py
+python project-rag\eval_rerank.py
 ```
 
 Uji endpoint:
@@ -209,6 +269,8 @@ Pertanyaan di luar dokumen:
 - **Korpus kecil** (4 dokumen, 25 chunk). Angka di atas tidak otomatis berlaku
   untuk 10.000 dokumen.
 - **Deteksi "tidak ditemukan" masih lemah** (0 dari 2 pada uji adversarial).
+  Tiga pendekatan sudah dicoba: ambang coverage (0/2), hakim LLM (1/2),
+  reranker learning-to-rank (0/2).
 - Belum ada **access control per dokumen** (semua dokumen setara).
 - Belum ada **streaming**, riwayat percakapan, atau evaluasi latency.
 
@@ -216,7 +278,8 @@ Pertanyaan di luar dokumen:
 
 ## Roadmap (urut, sesuai fase di lowongan)
 
-1. **Reranker (cross-encoder)** untuk memperbaiki retrieval - akar dari 2 dari 4 kegagalan.
+1. **Model answerability** yang dilatih dari pertanyaan manusia — ini akar masalah
+   penolakan. Reranker biasa sudah dicoba dan tidak menolong (lihat di atas).
 2. **Groundedness check** untuk menolak jawaban yang tidak ada di konteks.
 3. **Qdrant** sebagai vector store sungguhan (menggantikan matriks numpy).
 4. **PostgreSQL** untuk metadata + filter hak akses per dokumen.
