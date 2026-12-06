@@ -13,6 +13,10 @@ pypdf==6.21.4
 model2vec==0.11.0
 Pillow==12.3.0
 
+# Vector store (opsional, hanya untuk backend "qdrant").
+# Mode lokal, tanpa Docker dan tanpa server.
+qdrant-client==1.20.0
+
 # Opsional, bukan paket pip:
 #   Ollama (https://ollama.com) hanya diperlukan untuk `mode: "llm"`.
 #   Model yang dipakai benchmark: ollama pull qwen2.5:1.5b

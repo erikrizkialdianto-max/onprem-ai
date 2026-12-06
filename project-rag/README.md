@@ -170,6 +170,67 @@ ulang.
 
 ---
 
+## Qdrant: vector store + filter dokumen (access control)
+
+Pada 25 chunk, matriks numpy sudah cukup. Tapi numpy tidak punya **filter
+metadata**: semua chunk selalu ikut diskor. Untuk sistem internal, itu masalah —
+dokumen yang tidak boleh diakses user tetap bisa muncul sebagai jawaban.
+
+Qdrant dipakai dalam **mode lokal** (`QdrantClient(path=...)`, tanpa Docker,
+tanpa server). Yang disimpan hanya embedding 256 dimensi + payload
+`{id, sumber, judul}`; teks chunk tetap di `index.joblib` supaya tidak dobel.
+
+Alurnya dua tahap: Qdrant mengambil 20 kandidat terdekat **sesudah filter**,
+lalu skor hybrid yang sama dihitung ulang di kandidat itu.
+
+### Hasil pengukuran
+
+| Ukuran | numpy | Qdrant |
+|---|---|---|
+| Top-1 sumber sama (12 soal) | — | **12/12** |
+| Jawaban benar (set bersih) | 11/12 (91,7%) | **11/12 (91,7%)** |
+| Filter dokumen | tidak ada | **lulus** |
+
+Paritasnya 12/12: mengganti backend tidak mengubah jawaban. Itu syarat sebelum
+vector store boleh dipakai.
+
+### Demo filter (dari `eval_qdrant.py`)
+
+```
+Pertanyaan: Bagaimana cara melindungi token API?
+Tanpa filter  -> faq_operasional.md#2 (faq_operasional.md)
+Dengan filter -> produk.md#3 (sumber: ['produk.md'])
+Dokumen di luar izin yang lolos: tidak ada
+```
+
+Lewat endpoint, filter yang tidak didukung **ditolak**, bukan diabaikan diam-diam
+(itu akan jadi kebocoran data):
+
+```powershell
+# 200: hanya produk.md yang dipakai
+@{ pertanyaan = "Bagaimana cara melindungi token API?";
+   sumber_diizinkan = @("produk.md") } | ConvertTo-Json
+
+# 400: filter + mode llm belum didukung
+@{ pertanyaan = "..."; mode = "llm";
+   sumber_diizinkan = @("produk.md") } | ConvertTo-Json
+```
+
+### Kenapa default tetap numpy
+
+- Clone + jalankan tetap tanpa dependensi tambahan.
+- Pada 25 chunk, ANN tidak memberi kecepatan yang berarti.
+- Qdrant dipakai saat butuh **filter** atau saat korpus membesar.
+
+Jalankan:
+
+```powershell
+python project-rag\ingest_qdrant.py     # isi vector store
+python project-rag\eval_qdrant.py       # paritas + akurasi + filter
+```
+
+---
+
 ## Struktur
 
 ```
@@ -180,16 +241,20 @@ project-rag/
 │   ├── rag.py               # retrieval hybrid + penyusunan jawaban + sitasi
 │   ├── generate.py          # generator LLM lokal (Ollama) + gerbang topik
 │   ├── rerank.py            # reranker learning-to-rank (eksperimen, bukan default)
-│   └── serve.py             # endpoint HTTP /ask (mode ekstraktif / llm)
+│   ├── vektor.py            # vector store Qdrant (mode lokal) + filter dokumen
+│   └── serve.py             # endpoint HTTP /ask (ekstraktif / llm, numpy / qdrant)
 ├── storage/index.joblib     # index (dibuat ulang oleh ingest.py)
+├── storage/qdrant/          # vector store (dibuat ulang oleh ingest_qdrant.py)
 ├── storage/pertanyaan_latih.json  # 36 pertanyaan latih reranker (ikut repo)
 ├── run_demo.py              # demo 6 pertanyaan
+├── ingest_qdrant.py         # isi koleksi Qdrant dari index.joblib
 ├── eval.py                  # set pengembangan
 ├── eval_heldout.py          # set held-out pertama
 ├── eval_bersih.py           # set final, sekali jalan
 ├── eval_final.py            # set final kedua (10 soal, tanpa jebakan)
 ├── eval_llm.py              # bandingkan ekstraktif vs LLM di soal yang sama
 ├── eval_rerank.py           # bandingkan baseline vs reranker
+├── eval_qdrant.py           # paritas numpy vs qdrant + uji filter dokumen
 ├── train_reranker.py        # buat data latih + latih reranker
 └── README.md
 ```
@@ -224,6 +289,10 @@ python project-rag\eval_llm.py      # bandingkan ekstraktif vs LLM
 python project-rag\train_reranker.py --buat   # sekali, butuh Ollama
 python project-rag\train_reranker.py
 python project-rag\eval_rerank.py
+
+# 7. Qdrant (vector store lokal + filter dokumen)
+python project-rag\ingest_qdrant.py
+python project-rag\eval_qdrant.py
 ```
 
 Uji endpoint:
@@ -269,6 +338,7 @@ Pertanyaan di luar dokumen:
 | **Sitasi wajib** | mencegah halusinasi; pengguna bisa memverifikasi |
 | **Ambang "tidak ditemukan"** | lebih baik menolak daripada mengarang |
 | Jawaban **ekstraktif** dulu | membuktikan retrieval benar sebelum menambah generator |
+| **Qdrant opsional**, numpy default | filter metadata sebelum skor; clone tetap jalan tanpa dependensi tambahan |
 
 ---
 
@@ -281,7 +351,8 @@ Pertanyaan di luar dokumen:
 - **Deteksi "tidak ditemukan" masih lemah** (0 dari 2 pada uji adversarial).
   Tiga pendekatan sudah dicoba: ambang coverage (0/2), hakim LLM (1/2),
   reranker learning-to-rank (0/2).
-- Belum ada **access control per dokumen** (semua dokumen setara).
+- **Access control per dokumen baru ada di backend Qdrant** (filter `sumber`).
+  Backend numpy belum punya filter; mode LLM juga belum.
 - Belum ada **streaming**, riwayat percakapan, atau evaluasi latency.
 
 ---
@@ -291,8 +362,9 @@ Pertanyaan di luar dokumen:
 1. **Model answerability** yang dilatih dari pertanyaan manusia — ini akar masalah
    penolakan. Reranker biasa sudah dicoba dan tidak menolong (lihat di atas).
 2. **Groundedness check** untuk menolak jawaban yang tidak ada di konteks.
-3. **Qdrant** sebagai vector store sungguhan (menggantikan matriks numpy).
-4. **PostgreSQL** untuk metadata + filter hak akses per dokumen.
+3. **Qdrant** sebagai vector store sungguhan — **sudah**: backend `qdrant`,
+   paritas 12/12, filter dokumen lulus.
+4. **PostgreSQL** untuk metadata & aturan hak akses (bukan sekadar daftar dokumen).
 5. **Model 7B+ / GPU** untuk generator yang layak produksi.
 6. **Agent read-only** + persetujuan manusia untuk aksi tulis.
 7. **Red-team**: prompt injection, cross-document retrieval, data exfiltration.

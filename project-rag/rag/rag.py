@@ -84,6 +84,31 @@ def _bobot_kata(d):
     return bobot
 
 
+def _nilai_chunk(chunk, istilah, bobot, total_bobot, sim_emb, sim_tfidf):
+    """Satu skor hybrid untuk satu chunk. Dipakai jalur numpy dan Qdrant."""
+    kata_isi = _kata(chunk["heading"] + " " + chunk["text"])
+    cocok = istilah & kata_isi
+    bobot_cocok = sum(bobot(w) for w in cocok)
+    coverage = bobot_cocok / total_bobot
+
+    kata_judul = _kata(chunk["heading"])
+    judul_hit = len(istilah & kata_judul) / len(istilah) if istilah else 0.0
+
+    skor = (
+        BOBOT_EMBEDDING * float(sim_emb)
+        + BOBOT_TFIDF * float(sim_tfidf)
+        + BOBOT_COVERAGE * coverage
+        + BOBOT_JUDUL * judul_hit
+    )
+    return {
+        "chunk": chunk,
+        "skor": skor,
+        "skor_embedding": float(sim_emb),
+        "overlap": len(cocok),
+        "coverage": coverage,
+    }
+
+
 def retrieve(pertanyaan, k=4):
     """Hybrid retrieval: 70% kemiripan embedding + 30% kemiripan TF-IDF."""
     d = _muat()
@@ -100,30 +125,50 @@ def retrieve(pertanyaan, k=4):
     bobot = _bobot_kata(d)
     total_bobot = sum(bobot(w) for w in istilah) or 1.0
 
-    kandidat = []
-    for i, chunk in enumerate(d["chunks"]):
-        kata_isi = _kata(chunk["heading"] + " " + chunk["text"])
-        cocok = istilah & kata_isi
-        bobot_cocok = sum(bobot(w) for w in cocok)
-        coverage = bobot_cocok / total_bobot
+    kandidat = [
+        _nilai_chunk(chunk, istilah, bobot, total_bobot,
+                     sim_embedding[i], sim_tfidf[i])
+        for i, chunk in enumerate(d["chunks"])
+    ]
 
-        kata_judul = _kata(chunk["heading"])
-        judul_hit = len(istilah & kata_judul) / len(istilah) if istilah else 0.0
+    kandidat.sort(key=lambda x: x["skor"], reverse=True)
+    return kandidat[:k]
 
-        skor = (
-            BOBOT_EMBEDDING * float(sim_embedding[i])
-            + BOBOT_TFIDF * float(sim_tfidf[i])
-            + BOBOT_COVERAGE * coverage
-            + BOBOT_JUDUL * judul_hit
-        )
-        kandidat.append({
-            "chunk": chunk,
-            "skor": skor,
-            "skor_embedding": float(sim_embedding[i]),
-            "overlap": len(cocok),
-            "coverage": coverage,
-        })
 
+def retrieve_qdrant(pertanyaan, k=4, sumber_diizinkan=None):
+    """Sama seperti retrieve(), tapi kandidat vektor diambil dari Qdrant.
+
+    sumber_diizinkan -> filter payload 'sumber', sehingga dokumen yang tidak
+    boleh diakses tidak pernah ikut diskor.
+    """
+    import vektor as qdrant  # impor lokal: numpy path tetap jalan tanpa qdrant
+
+    d = _muat()
+    model = _muat_model()
+
+    v = np.asarray(model.encode([pertanyaan]), dtype="float32")[0]
+    v /= np.linalg.norm(v) + 1e-9
+
+    batas = max(k * 5, 20)
+    titik = qdrant.cari(v, batas, sumber_diizinkan)
+    if not titik:
+        return []
+
+    peta = {c["id"]: i for i, c in enumerate(d["chunks"])}
+    idx = [peta[p.payload["id"]] for p in titik]
+    sim_emb = [float(p.score) for p in titik]
+
+    q = d["vectorizer"].transform([pertanyaan])
+    sim_tfidf = cosine_similarity(q, d["matrix"][idx])[0]
+
+    istilah = _kata(pertanyaan)
+    bobot = _bobot_kata(d)
+    total_bobot = sum(bobot(w) for w in istilah) or 1.0
+
+    kandidat = [
+        _nilai_chunk(d["chunks"][i], istilah, bobot, total_bobot, e, t)
+        for i, e, t in zip(idx, sim_emb, sim_tfidf)
+    ]
     kandidat.sort(key=lambda x: x["skor"], reverse=True)
     return kandidat[:k]
 
@@ -152,9 +197,19 @@ def _tidak_ditemukan():
     }
 
 
-def jawab(pertanyaan, k=4):
-    """Ambil chunk teratas dan kembalikan sebagai jawaban bersitasi."""
-    hasil = retrieve(pertanyaan, k)
+def jawab(pertanyaan, k=4, *, backend="numpy", sumber_diizinkan=None):
+    """Ambil chunk teratas dan kembalikan sebagai jawaban bersitasi.
+
+    backend="numpy"  -> pencarian vektor di memori (default, tanpa dependensi).
+    backend="qdrant" -> pencarian vektor lewat Qdrant; mendukung filter dokumen.
+    """
+    if sumber_diizinkan and backend != "qdrant":
+        raise ValueError("filter sumber_diizinkan hanya didukung backend='qdrant'")
+
+    if backend == "qdrant":
+        hasil = retrieve_qdrant(pertanyaan, k, sumber_diizinkan)
+    else:
+        hasil = retrieve(pertanyaan, k)
 
     if (
         not hasil

@@ -9,6 +9,9 @@ env/
 *.joblib
 *.pkl
 
+# Vector store Qdrant (dibuat ulang dengan ingest_qdrant.py)
+project-rag/storage/qdrant/
+
 # Rahasia
 .env
 .env.local

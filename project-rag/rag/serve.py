@@ -4,8 +4,9 @@ Endpoint RAG sederhana (tanpa framework).
 Jalankan:  python project-rag/rag/serve.py
 Uji:       POST http://localhost:8788/ask  {"pertanyaan": "...", "mode": "llm"}
 
-mode: "ekstraktif" (default, cepat) atau "llm" (Ollama, lebih lambat tapi
-menjawab dengan kalimat sendiri dan menolak pertanyaan di luar dokumen).
+mode    : "ekstraktif" (default, cepat) atau "llm" (Ollama, lebih lambat).
+backend : "numpy" (default) atau "qdrant" (vector store, mendukung filter).
+izin    : ["produk.md"] -> hanya dokumen itu yang boleh dipakai (butuh qdrant).
 """
 
 import json
@@ -42,6 +43,7 @@ class Handler(BaseHTTPRequestHandler):
                 "ok": True,
                 "layanan": "rag-lokal",
                 "mode": ["ekstraktif", "llm"],
+                "backend": ["numpy", "qdrant"],
             })
         else:
             self._kirim(404, {"ok": False, "error": "not found"})
@@ -64,11 +66,35 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         mode = str(data.get("mode") or "ekstraktif").lower()
+        backend = str(data.get("backend") or "numpy").lower()
+        izin = data.get("sumber_diizinkan")
+
+        if izin is not None:
+            if not isinstance(izin, list) or not all(isinstance(x, str) for x in izin):
+                self._kirim(400, {
+                    "ok": False,
+                    "error": "'sumber_diizinkan' harus berupa list nama dokumen",
+                })
+                return
+            if mode == "llm":
+                # Jangan diam-diam mengabaikan filter: itu kebocoran data.
+                self._kirim(400, {
+                    "ok": False,
+                    "error": "filter 'sumber_diizinkan' belum didukung mode llm",
+                })
+                return
+            backend = "qdrant"
+
         if mode == "llm":
             from generate import jawab_llm
             hasil = jawab_llm(pertanyaan, k=int(data.get("k") or 4))
         else:
-            hasil = jawab(pertanyaan, k=int(data.get("k") or 4))
+            hasil = jawab(
+                pertanyaan,
+                k=int(data.get("k") or 4),
+                backend=backend,
+                sumber_diizinkan=izin,
+            )
             hasil.pop("konteks", None)  # jangan bocorkan seluruh konteks
         self._kirim(200, hasil)
 
@@ -80,4 +106,6 @@ if __name__ == "__main__":
     print(f"RAG server jalan di http://localhost:{PORT}")
     print("  GET  /health")
     print("  POST /ask  {\"pertanyaan\": \"...\"}")
+    print("  POST /ask  {\"pertanyaan\": \"...\", \"backend\": \"qdrant\"}")
+    print("  POST /ask  {\"pertanyaan\": \"...\", \"sumber_diizinkan\": [\"produk.md\"]}")
     HTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

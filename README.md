@@ -15,7 +15,7 @@ ditulis terbuka.
 | # | Proyek | Jenis | Stack | Hasil terukur |
 |---|---|---|---|---|
 | 1 | [Klasifikasi catatan kunjungan](project-nlp/) | NLP — text classification | Python, scikit-learn, TF-IDF, Logistic Regression | Macro-F1 **0.73**, akurasi uji **72.7%** (data sintetis, lihat catatan) |
-| 2 | [Asisten dokumen lokal](project-rag/) | RAG — hybrid retrieval | Python, model2vec embeddings, TF-IDF, HTTP API | **91.7%** jawaban benar pada set uji bersih |
+| 2 | [Asisten dokumen lokal](project-rag/) | RAG — hybrid retrieval | Python, model2vec embeddings, TF-IDF, Qdrant (opsional), HTTP API | **91.7%** jawaban benar pada set uji bersih |
 
 ### 1. NLP — Auto-tag catatan kunjungan
 
@@ -64,6 +64,12 @@ diperbaiki, dan reranker justru menurunkan jawaban benar menjadi 10/12.
 Kegagalan sebenarnya bukan urutan, tapi *answerability*. Detail dan angkanya di
 [project-rag/README.md](project-rag/README.md).
 
+**Qdrant:** vector store opsional dalam mode lokal (tanpa Docker). Hasil
+pengukurannya **paritas 12/12** dengan numpy — jawaban tidak berubah. Nilai
+tambahnya: pencarian bisa dibatasi per dokumen, dan filter diterapkan **sebelum**
+skor, jadi dokumen yang tidak boleh diakses tidak pernah muncul. Filter yang
+tidak didukung ditolak dengan HTTP 400, bukan diabaikan diam-diam.
+
 ---
 
 ## Cara menjalankan
@@ -85,6 +91,10 @@ python project-rag\eval_bersih.py
 # Opsional: mode LLM lokal (butuh Ollama + model terunduh)
 ollama pull qwen2.5:1.5b
 python project-rag\eval_llm.py
+
+# Opsional: Qdrant (vector store lokal + filter dokumen)
+python project-rag\ingest_qdrant.py
+python project-rag\eval_qdrant.py
 
 # Endpoint
 python project-nlp\serve.py     # http://localhost:8787/predict
@@ -131,7 +141,7 @@ belajar-ai/
 1. **Model answerability** dari pertanyaan manusia — akar masalah penolakan.
    Reranker learning-to-rank sudah dicoba dan tidak menolong (lihat di atas).
 2. **Groundedness check** — tolak kalimat yang tidak ada di konteks.
-3. Vector store sungguhan (Qdrant) + PostgreSQL untuk metadata & hak akses.
+3. **PostgreSQL** untuk metadata & aturan hak akses (Qdrant sudah jalan).
 4. Model 7B+ / GPU supaya generator layak dipakai interaktif.
 5. Agent read-only + persetujuan manusia untuk aksi tulis.
 6. Red-team: prompt injection, cross-document retrieval, data exfiltration.
