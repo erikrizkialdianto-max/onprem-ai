@@ -34,6 +34,7 @@ skor = 0.55 * cosine(embedding) + 0.20 * cosine(tfidf) + 0.20 * cakupan_kata + 0
 | Set pengembangan | 18 + 3 jebakan | 100% / 3 dari 3 ditolak | **Dipakai untuk menyetel**, jadi angka ini optimistis |
 | Held-out pertama | 12 | 91,7% → 100% setelah perbaikan | Menemukan bug nyata: kata pendek (`MFA`, `API`) dibuang filter |
 | Set bersih (final) | 12 + 2 jebakan | **91,7% jawaban benar** | Dijalankan sekali, tanpa tuning |
+| Set final kedua | 10, tanpa jebakan | 10/10 | Dijalankan sekali di sesi ini. Tanpa jebakan, jadi tidak lebih kuat dari angka di atas |
 
 ### Yang gagal di set bersih (dan kenapa)
 
@@ -50,9 +51,17 @@ membedakan "topiknya ada" dari "jawabannya ada"**.
 Ini batas nyata dari retrieval berbasis kemiripan, bukan bug yang bisa ditambal
 dengan menaikkan ambang — menaikkan ambang akan ikut menolak pertanyaan sah.
 
-**Perbaikan yang benar (belum dikerjakan):**
-- cross-encoder reranker, atau
-- LLM judge: "apakah konteks ini cukup untuk menjawab?" sebelum menjawab.
+**Sudah dicoba, belum berhasil:**
+
+| Pendekatan | Hasil jebakan | Catatan |
+|---|---|---|
+| Ambang coverage (sekarang) | 0/2 | kata umum menaikkan cakupan |
+| Hakim LLM (`mode: "llm"`) | 1/2 | menolak lebih sering, tapi ikut menolak soal sah |
+| Reranker learning-to-rank | 0/2 | probabilitas tumpang tindih; lihat bagian reranker |
+
+Kesimpulan: masalahnya bukan ambang dan bukan urutan, tapi **answerability** —
+perlu model yang dilatih dari pertanyaan manusia untuk menilai "konteks ini
+cukup atau tidak".
 
 ---
 
@@ -178,6 +187,7 @@ project-rag/
 ├── eval.py                  # set pengembangan
 ├── eval_heldout.py          # set held-out pertama
 ├── eval_bersih.py           # set final, sekali jalan
+├── eval_final.py            # set final kedua (10 soal, tanpa jebakan)
 ├── eval_llm.py              # bandingkan ekstraktif vs LLM di soal yang sama
 ├── eval_rerank.py           # bandingkan baseline vs reranker
 ├── train_reranker.py        # buat data latih + latih reranker
