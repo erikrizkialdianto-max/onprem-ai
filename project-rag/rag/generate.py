@@ -21,6 +21,8 @@ import urllib.request
 
 from rag import retrieve, _tidak_ditemukan
 
+import acl
+
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 MODEL = os.environ.get("RAG_MODEL", "qwen2.5:1.5b")
 
@@ -135,10 +137,14 @@ def _tolak(mulai):
     return keluaran
 
 
-def jawab_llm(pertanyaan, k=MAKS_KONTEKS):
-    """Retrieval + cek kelayakan + jawaban LLM + sitasi dari metadata."""
+def jawab_llm(pertanyaan, k=MAKS_KONTEKS, user_tier=None):
+    """Retrieval + cek kelayakan + jawaban LLM + sitasi dari metadata.
+
+    user_tier="public" membatasi konteks ke dokumen publik SEBELUM model
+    dipanggil, jadi dokumen restricted tidak pernah menjadi bagian prompt.
+    """
     mulai = time.perf_counter()
-    hasil = retrieve(pertanyaan, k)
+    hasil = retrieve(pertanyaan, k, user_tier)
 
     if not hasil or hasil[0]["skor"] < SKOR_MIN:
         return _tolak(mulai)
@@ -168,6 +174,7 @@ def jawab_llm(pertanyaan, k=MAKS_KONTEKS):
             "sumber": sumber,
             "bagian": h["chunk"]["heading"],
             "chunk": h["chunk"]["id"],
+            "tier": acl.tier_dokumen(sumber),
             "skor": round(h["skor"], 3),
         })
         if len(sitasi) >= MAKS_SITASI:

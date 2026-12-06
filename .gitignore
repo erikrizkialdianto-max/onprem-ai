@@ -11,6 +11,10 @@ env/
 
 # Vector store Qdrant (dibuat ulang dengan ingest_qdrant.py)
 project-rag/storage/qdrant/
+qdrant_data/
+
+# Log audit akses (lokal, berisi pertanyaan pengguna)
+project-rag/storage/audit.jsonl
 
 # Rahasia
 .env

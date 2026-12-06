@@ -17,6 +17,7 @@ Pengaman "tidak ditemukan":
 import re
 from pathlib import Path
 
+import acl
 import joblib
 import numpy as np
 from model2vec import StaticModel
@@ -109,37 +110,52 @@ def _nilai_chunk(chunk, istilah, bobot, total_bobot, sim_emb, sim_tfidf):
     }
 
 
-def retrieve(pertanyaan, k=4):
-    """Hybrid retrieval: 70% kemiripan embedding + 30% kemiripan TF-IDF."""
+def retrieve(pertanyaan, k=4, user_tier=None):
+    """Hybrid retrieval: 55% embedding + 20% TF-IDF + 20% coverage + 5% judul.
+
+    user_tier=None  -> semua chunk (dipakai evaluasi kualitas retrieval).
+    user_tier diisi -> chunk di luar tier disaring dulu, seolah tidak ada.
+    """
     d = _muat()
     model = _muat_model()
 
+    idx = np.arange(len(d["chunks"]))
+    if user_tier is not None:
+        boleh = set(acl.tier_terlihat(user_tier))
+        idx = np.array(
+            [i for i, c in enumerate(d["chunks"])
+             if acl.tier_dokumen(c["source"]) in boleh],
+            dtype=int,
+        )
+        if idx.size == 0:
+            return []
+
     vektor = np.asarray(model.encode([pertanyaan]), dtype="float32")[0]
     vektor /= np.linalg.norm(vektor) + 1e-9
-    sim_embedding = d["embeddings"] @ vektor
+    sim_embedding = d["embeddings"][idx] @ vektor
 
     q = d["vectorizer"].transform([pertanyaan])
-    sim_tfidf = cosine_similarity(q, d["matrix"])[0]
+    sim_tfidf = cosine_similarity(q, d["matrix"][idx])[0]
 
     istilah = _kata(pertanyaan)
     bobot = _bobot_kata(d)
     total_bobot = sum(bobot(w) for w in istilah) or 1.0
 
     kandidat = [
-        _nilai_chunk(chunk, istilah, bobot, total_bobot,
-                     sim_embedding[i], sim_tfidf[i])
-        for i, chunk in enumerate(d["chunks"])
+        _nilai_chunk(d["chunks"][i], istilah, bobot, total_bobot,
+                     sim_embedding[j], sim_tfidf[j])
+        for j, i in enumerate(idx)
     ]
 
     kandidat.sort(key=lambda x: x["skor"], reverse=True)
     return kandidat[:k]
 
 
-def retrieve_qdrant(pertanyaan, k=4, sumber_diizinkan=None):
+def retrieve_qdrant(pertanyaan, k=4, sumber_diizinkan=None, user_tier=acl.RESTRICTED):
     """Sama seperti retrieve(), tapi kandidat vektor diambil dari Qdrant.
 
-    sumber_diizinkan -> filter payload 'sumber', sehingga dokumen yang tidak
-    boleh diakses tidak pernah ikut diskor.
+    user_tier        -> filter payload 'access_tier' di dalam query.
+    sumber_diizinkan -> filter payload 'source_file' (pembatasan tambahan).
     """
     import vektor as qdrant  # impor lokal: numpy path tetap jalan tanpa qdrant
 
@@ -150,7 +166,7 @@ def retrieve_qdrant(pertanyaan, k=4, sumber_diizinkan=None):
     v /= np.linalg.norm(v) + 1e-9
 
     batas = max(k * 5, 20)
-    titik = qdrant.cari(v, batas, sumber_diizinkan)
+    titik = qdrant.cari(v, batas, user_tier, sumber_diizinkan)
     if not titik:
         return []
 
@@ -197,26 +213,32 @@ def _tidak_ditemukan():
     }
 
 
-def jawab(pertanyaan, k=4, *, backend="numpy", sumber_diizinkan=None):
+def jawab(pertanyaan, k=4, *, backend="numpy", sumber_diizinkan=None,
+          user_tier=acl.RESTRICTED):
     """Ambil chunk teratas dan kembalikan sebagai jawaban bersitasi.
 
     backend="numpy"  -> pencarian vektor di memori (default, tanpa dependensi).
     backend="qdrant" -> pencarian vektor lewat Qdrant; mendukung filter dokumen.
+    user_tier        -> "restricted" (default, akses penuh staf) atau "public".
+                        Pada kedua backend, dokumen di luar tier tidak pernah
+                        ikut diskor.
     """
     if sumber_diizinkan and backend != "qdrant":
         raise ValueError("filter sumber_diizinkan hanya didukung backend='qdrant'")
 
     if backend == "qdrant":
-        hasil = retrieve_qdrant(pertanyaan, k, sumber_diizinkan)
+        hasil = retrieve_qdrant(pertanyaan, k, sumber_diizinkan, user_tier)
     else:
-        hasil = retrieve(pertanyaan, k)
+        hasil = retrieve(pertanyaan, k, user_tier)
 
     if (
         not hasil
         or hasil[0]["skor"] < SKOR_MIN
         or (hasil[0]["overlap"] == 0 and hasil[0]["coverage"] < MIN_COVERAGE)
     ):
-        return _tidak_ditemukan()
+        kosong = _tidak_ditemukan()
+        kosong["user_tier"] = user_tier
+        return kosong
 
     ambang = max(SKOR_MIN, hasil[0]["skor"] * 0.92)
     relevan = [h for h in hasil if h["skor"] >= ambang][:2]
@@ -236,6 +258,7 @@ def jawab(pertanyaan, k=4, *, backend="numpy", sumber_diizinkan=None):
             "sumber": sumber,
             "bagian": h["chunk"]["heading"],
             "chunk": h["chunk"]["id"],
+            "tier": acl.tier_dokumen(sumber),
             "skor": round(h["skor"], 3),
         })
 
@@ -244,5 +267,6 @@ def jawab(pertanyaan, k=4, *, backend="numpy", sumber_diizinkan=None):
         "jawaban": jawaban,
         "sitasi": sitasi,
         "skor_teratas": round(hasil[0]["skor"], 3),
+        "user_tier": user_tier,
         "konteks": [h["chunk"] for h in relevan],
     }

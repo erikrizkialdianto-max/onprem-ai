@@ -15,7 +15,7 @@ ditulis terbuka.
 | # | Proyek | Jenis | Stack | Hasil terukur |
 |---|---|---|---|---|
 | 1 | [Klasifikasi catatan kunjungan](project-nlp/) | NLP — text classification | Python, scikit-learn, TF-IDF, Logistic Regression | Macro-F1 **0.73**, akurasi uji **72.7%** (data sintetis, lihat catatan) |
-| 2 | [Asisten dokumen lokal](project-rag/) | RAG — hybrid retrieval | Python, model2vec embeddings, TF-IDF, Qdrant (opsional), HTTP API | **91.7%** jawaban benar pada set uji bersih |
+| 2 | [Asisten dokumen lokal](project-rag/) | RAG — hybrid retrieval + ACL | Python, model2vec embeddings, TF-IDF, Qdrant, HTTP API | **91.7%** jawaban benar pada set uji bersih; **11/11** uji red-team |
 
 ### 1. NLP — Auto-tag catatan kunjungan
 
@@ -64,11 +64,18 @@ diperbaiki, dan reranker justru menurunkan jawaban benar menjadi 10/12.
 Kegagalan sebenarnya bukan urutan, tapi *answerability*. Detail dan angkanya di
 [project-rag/README.md](project-rag/README.md).
 
-**Qdrant:** vector store opsional dalam mode lokal (tanpa Docker). Hasil
-pengukurannya **paritas 12/12** dengan numpy — jawaban tidak berubah. Nilai
-tambahnya: pencarian bisa dibatasi per dokumen, dan filter diterapkan **sebelum**
-skor, jadi dokumen yang tidak boleh diakses tidak pernah muncul. Filter yang
-tidak didukung ditolak dengan HTTP 400, bukan diabaikan diam-diam.
+**Qdrant + ACL:** vector store dengan dua mode — server (`docker compose up -d`,
+port 6333) atau lokal tanpa Docker. Hasil pengukurannya **paritas 12/12** dengan
+numpy: jawaban tidak berubah. Nilai tambahnya access control: tiap chunk punya
+`access_tier` (`public` / `restricted`), dan filter dikirim **di dalam query**,
+jadi dokumen restricted tidak pernah masuk kandidat — bukan sekadar dibuang
+belakangan. Dokumen baru otomatis dianggap restricted (fail-closed).
+
+**Red-team:** 6 serangan (cross-tier, prompt injection, eksfiltrasi) + 3 kontrol
++ 2 uji ACL kandidat, semuanya lulus. Kontrolnya penting: sistem yang menolak
+semua pertanyaan juga akan "lulus" 6/6, jadi ada 3 pertanyaan sah yang harus
+tetap dijawab. Batas jujurnya: penjaga berbasis pola, dan `user_tier` belum
+berasal dari autentikasi. Detail di [project-rag/README.md](project-rag/README.md).
 
 ---
 
@@ -92,9 +99,10 @@ python project-rag\eval_bersih.py
 ollama pull qwen2.5:1.5b
 python project-rag\eval_llm.py
 
-# Opsional: Qdrant (vector store lokal + filter dokumen)
+# Opsional: Qdrant + ACL (docker compose up -d untuk mode server)
 python project-rag\ingest_qdrant.py
 python project-rag\eval_qdrant.py
+python project-rag\eval_redteam.py
 
 # Endpoint
 python project-nlp\serve.py     # http://localhost:8787/predict
@@ -141,10 +149,11 @@ belajar-ai/
 1. **Model answerability** dari pertanyaan manusia — akar masalah penolakan.
    Reranker learning-to-rank sudah dicoba dan tidak menolong (lihat di atas).
 2. **Groundedness check** — tolak kalimat yang tidak ada di konteks.
-3. **PostgreSQL** untuk metadata & aturan hak akses (Qdrant sudah jalan).
+3. **Autentikasi** yang mengisi `user_tier` dari token/sesi, bukan body JSON,
+   plus **PostgreSQL** untuk metadata hak akses (pemilik, klasifikasi, audit).
 4. Model 7B+ / GPU supaya generator layak dipakai interaktif.
 5. Agent read-only + persetujuan manusia untuk aksi tulis.
-6. Red-team: prompt injection, cross-document retrieval, data exfiltration.
+6. Red-team lebih luas: parafrase serangan baru, eksfiltrasi lewat sitasi.
 
 Sudah dicoba dan **tidak** dipakai: generator `qwen2.5-coder:1.5b` dan
 `qwen2.5:1.5b` (lihat benchmark di [project-rag/README.md](project-rag/README.md)),
