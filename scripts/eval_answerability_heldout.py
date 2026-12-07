@@ -10,6 +10,7 @@ Hasil boleh buruk. Itu justru gunanya: menunjukkan batas nyata gerbang.
 import sys
 
 import _bootstrap  # noqa: F401
+
 from onprem_ai.rag.retrieval import jawab  # noqa: E402
 
 # (pertanyaan, kata_kunci_jawaban) - harus dijawab

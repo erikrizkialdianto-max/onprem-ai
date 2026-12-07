@@ -8,9 +8,9 @@ Jalankan:  python scripts/eval_answerability_dev.py
 """
 
 import sys
-from pathlib import Path
 
 import _bootstrap  # noqa: F401
+
 from onprem_ai.rag.retrieval import jawab  # noqa: E402
 
 # (pertanyaan, sumber, kata_kunci_jawaban) - harus dijawab
@@ -42,7 +42,7 @@ def main() -> int:
 
     benar = 0
     print("\n--- Harus dijawab ---")
-    for tanya, sumber, kunci in HARUS_DIJAWAB:
+    for tanya, _sumber, kunci in HARUS_DIJAWAB:
         h = jawab(tanya, k=4, user_tier="restricted")
         sitasi = [s["sumber"] for s in h["sitasi"]]
         teks = h["jawaban"].lower()
