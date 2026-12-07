@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>On-Prem AI — Demo ACL</title>
+    <style>
+      :root {
+        --bg: #f6f7fb;
+        --card: #ffffff;
+        --tinta: #16202e;
+        --tinta-lembut: #5a6675;
+        --garis: #e3e7ee;
+        --biru: #1f4e8c;
+        --hijau: #157347;
+        --hijau-bg: #e7f5ee;
+        --kuning: #8a5a00;
+        --kuning-bg: #fdf3dc;
+        --merah: #a3231f;
+        --merah-bg: #fbe9e8;
+        --mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, monospace;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--tinta);
+        font: 15px/1.55 "Segoe UI", system-ui, -apple-system, sans-serif;
+      }
+      header {
+        background: #101b2d;
+        color: #fff;
+        padding: 18px 28px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+      header h1 { margin: 0; font-size: 18px; letter-spacing: 0.2px; }
+      header .sub { color: #9fb0c8; font-size: 13px; }
+      .badge {
+        font: 12px var(--mono);
+        border: 1px solid #3a4a63;
+        color: #cdd8e8;
+        padding: 3px 9px;
+        border-radius: 999px;
+      }
+      main { max-width: 1160px; margin: 0 auto; padding: 26px 22px 60px; }
+      .panel {
+        background: var(--card);
+        border: 1px solid var(--garis);
+        border-radius: 12px;
+        padding: 18px 20px;
+        margin-bottom: 20px;
+      }
+      .panel h2 { margin: 0 0 4px; font-size: 15px; }
+      .hint { color: var(--tinta-lembut); font-size: 13px; margin: 0 0 12px; }
+      .row { display: flex; gap: 10px; flex-wrap: wrap; }
+      input[type="text"], textarea {
+        flex: 1 1 420px;
+        padding: 10px 12px;
+        border: 1px solid var(--garis);
+        border-radius: 8px;
+        font: inherit;
+        color: inherit;
+        background: #fbfcfe;
+      }
+      textarea { min-height: 58px; resize: vertical; }
+      button {
+        padding: 10px 16px;
+        border: 0;
+        border-radius: 8px;
+        background: var(--biru);
+        color: #fff;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:disabled { opacity: 0.55; cursor: progress; }
+      .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+      @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--garis);
+        border-radius: 12px;
+        padding: 18px 20px;
+        display: flex;
+        flex-direction: column;
+        min-height: 240px;
+      }
+      .card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+      .who { font-weight: 700; font-size: 14px; }
+      .who span { font-weight: 400; color: var(--tinta-lembut); font-family: var(--mono); font-size: 12px; }
+      .pill {
+        font: 12px var(--mono);
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: #eef1f6;
+        color: var(--tinta-lembut);
+      }
+      .pill.ok { background: var(--hijau-bg); color: var(--hijau); }
+      .pill.tolak { background: var(--kuning-bg); color: var(--kuning); }
+      .pill.err { background: var(--merah-bg); color: var(--merah); }
+      .jawaban { white-space: pre-wrap; margin: 0 0 12px; }
+      .alasan {
+        background: var(--kuning-bg);
+        color: #6b4700;
+        border-left: 3px solid #e0a92a;
+        padding: 8px 10px;
+        border-radius: 0 6px 6px 0;
+        font-size: 13px;
+        margin-bottom: 12px;
+      }
+      .sitasi { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+      .chip {
+        font: 12px var(--mono);
+        background: #eef2fa;
+        color: #2b4670;
+        border-radius: 6px;
+        padding: 3px 8px;
+      }
+      .meta {
+        margin-top: auto;
+        padding-top: 10px;
+        border-top: 1px dashed var(--garis);
+        font: 12px var(--mono);
+        color: var(--tinta-lembut);
+        display: flex;
+        gap: 14px;
+        flex-wrap: wrap;
+      }
+      footer { color: var(--tinta-lembut); font-size: 13px; }
+      footer code { font-family: var(--mono); background: #eef1f6; padding: 1px 5px; border-radius: 4px; }
+      .kosong { color: var(--tinta-lembut); font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>On-Prem AI — Demo Kontrol Akses</h1>
+        <div class="sub">Pertanyaan yang sama, dua peran berbeda. Jawaban berasal dari server lokal yang sedang berjalan.</div>
+      </div>
+      <div class="badge" id="status">menghubungkan…</div>
+    </header>
+
+    <main>
+      <section class="panel">
+        <h2>Pertanyaan</h2>
+        <p class="hint">
+          Dokumen <code>kebijakan_keamanan.md</code> bertier <strong>restricted</strong>.
+          Akun publik tidak boleh melihat isinya.
+        </p>
+        <div class="row">
+          <input id="tanya" type="text" value="Kalau ada serangan prompt injection, itu diuji di fase berapa?" />
+          <button id="jalan">Bandingkan</button>
+        </div>
+      </section>
+
+      <div class="grid">
+        <article class="card" id="kartu-publik">
+          <div class="card-head">
+            <div class="who">Akun publik <span>public</span></div>
+            <div class="pill" data-pill>menunggu</div>
+          </div>
+          <p class="kosong" data-isi>Belum ada permintaan.</p>
+          <div class="sitasi" data-sitasi></div>
+          <div class="meta" data-meta></div>
+        </article>
+
+        <article class="card" id="kartu-admin">
+          <div class="card-head">
+            <div class="who">Akun admin <span>admin</span></div>
+            <div class="pill" data-pill>menunggu</div>
+          </div>
+          <p class="kosong" data-isi>Belum ada permintaan.</p>
+          <div class="sitasi" data-sitasi></div>
+          <div class="meta" data-meta></div>
+        </article>
+      </div>
+
+      <p class="hint" style="margin-top: 18px">
+        Tier tidak pernah diambil dari body request: server memetakan role akun
+        yang login menjadi tier. Kirim <code>user_tier</code> di body dan server
+        menolak dengan 400.
+      </p>
+
+      <footer>
+        Halaman ini dilayani server lokal di <code>/demo</code> dan tidak memakai
+        CDN. Kredensial akun contoh hanya diisi otomatis bila halaman dibuka dari
+        <code>localhost</code>/<code>127.0.0.1</code> dengan
+        <code>?demo=1</code>; di host lain tombol akan melaporkan bahwa
+        kredensial tidak tersedia. Untuk produksi, matikan halaman demo di
+        reverse proxy atau gunakan akun sungguhan.
+      </footer>
+    </main>
+
+    <script>
+      const AKUN_LOKAL = {
+        publik: { email: "publik@onprem.local", password: "PublikAman2026!" },
+        admin: { email: "admin@onprem.local", password: "AdminRahasia2026!" },
+      };
+      const LOKAL = ["localhost", "127.0.0.1", "::1"].includes(location.hostname);
+      const MODE_DEMO = new URLSearchParams(location.search).get("demo") === "1";
+      const otomatis = LOKAL && MODE_DEMO;
+
+      const status = document.getElementById("status");
+      const input = document.getElementById("tanya");
+      const tombol = document.getElementById("jalan");
+
+      function kartu(nama) {
+        const akar = document.getElementById("kartu-" + nama);
+        return {
+          akar: akar,
+          pill: akar.querySelector("[data-pill]"),
+          isi: akar.querySelector("[data-isi]"),
+          sitasi: akar.querySelector("[data-sitasi]"),
+          meta: akar.querySelector("[data-meta]"),
+        };
+      }
+
+      function setPill(el, teks, kelas) {
+        el.textContent = teks;
+        el.className = "pill" + (kelas ? " " + kelas : "");
+      }
+
+      async function login(nama) {
+        const akun = AKUN_LOKAL[nama];
+        if (!akun) throw new Error("kredensial demo tidak tersedia di host ini");
+        const r = await fetch("/auth/login", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(akun),
+        });
+        if (!r.ok) throw new Error("login gagal (" + r.status + ")");
+        return (await r.json()).token;
+      }
+
+      async function tanya(token, pertanyaan, k = 4) {
+        const r = await fetch("/ask", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer " + token,
+          },
+          body: JSON.stringify({ pertanyaan, k }),
+        });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(data.detail || "HTTP " + r.status);
+        return data;
+      }
+
+      async function isiKartu(nama, pertanyaan) {
+        const k = kartu(nama);
+        setPill(k.pill, "memproses…", "");
+        k.isi.textContent = "";
+        k.isi.className = "kosong";
+        k.sitasi.innerHTML = "";
+        k.meta.textContent = "";
+        k.akar.querySelectorAll(".alasan").forEach((el) => el.remove());
+        try {
+          const token = await login(nama);
+          const h = await tanya(token, pertanyaan);
+          if (h.ditolak || !h.sitasi || h.sitasi.length === 0) {
+            setPill(k.pill, "ditolak", "tolak");
+            k.isi.textContent = h.jawaban;
+            if (h.alasan) {
+              const alasan = document.createElement("div");
+              alasan.className = "alasan";
+              alasan.textContent = "Alasan: " + h.alasan;
+              k.sitasi.after(alasan);
+            }
+          } else {
+            setPill(k.pill, "dijawab", "ok");
+            k.isi.textContent = h.jawaban;
+            k.isi.className = "jawaban";
+            for (const s of h.sitasi) {
+              const chip = document.createElement("span");
+              chip.className = "chip";
+              chip.textContent = s.sumber + (s.bagian ? " · " + s.bagian : "");
+              k.sitasi.appendChild(chip);
+            }
+          }
+          const bagian = [
+            "tier " + h.user_tier,
+            "skor " + Number(h.skor_teratas || 0).toFixed(3),
+            h.latency_ms + " ms",
+          ];
+          k.meta.innerHTML = bagian.map((x) => "<span>" + x + "</span>").join("");
+        } catch (e) {
+          setPill(k.pill, "galat", "err");
+          k.isi.textContent = String(e.message || e);
+        }
+      }
+
+      async function bandingkan() {
+        const pertanyaan = input.value.trim();
+        if (!pertanyaan) return;
+        tombol.disabled = true;
+        status.textContent = "mengirim…";
+        const mulai = performance.now();
+        await Promise.all([isiKartu("publik", pertanyaan), isiKartu("admin", pertanyaan)]);
+        status.textContent = "selesai · " + Math.round(performance.now() - mulai) + " ms";
+        tombol.disabled = false;
+      }
+
+      tombol.addEventListener("click", bandingkan);
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") bandingkan();
+      });
+
+      if (otomatis) {
+        bandingkan();
+      } else {
+        status.textContent = "siap";
+        document.querySelectorAll("[data-pill]").forEach((el) => setPill(el, "idle", ""));
+      }
+    </script>
+  </body>
+</html>

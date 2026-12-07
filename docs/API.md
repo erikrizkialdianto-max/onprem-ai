@@ -13,7 +13,7 @@ Kode error yang dipakai:
 | 401 | Token tidak ada/tidak valid/kedaluwarsa, atau kredensial salah |
 | 403 | Role tidak mencukupi (mis. `/audit` bukan admin) |
 | 422 | Validasi Pydantic gagal (panjang field, tipe) |
-| 429 | Rate limit login (5 percobaan/menit/IP) |
+| 429 | Rate limit login (5 **kegagalan**/menit/IP) |
 | 503 | Database/retrieval/model belum siap |
 
 ---
@@ -26,7 +26,7 @@ Publik.
 {
   "ok": true,
   "layanan": "onprem-ai",
-  "versi": "0.4.0",
+  "versi": "0.4.1",
   "db": true,
   "qdrant": "lokal",
   "qdrant_siap": true,
@@ -54,7 +54,8 @@ Respons 200:
 ```
 
 401 bila email/password salah (pesan seragam). 429 bila melebihi 5
-percobaan/menit dari IP yang sama.
+**kegagalan**/menit dari IP yang sama; login yang berhasil tidak menambah
+hitungan.
 
 ---
 

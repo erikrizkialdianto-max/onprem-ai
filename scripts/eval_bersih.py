@@ -71,10 +71,15 @@ for tanya, sumber_benar, kata_kunci in SET_UJI:
     hasil = jawab(tanya)
     if sumber_benar is None:
         total_tolak += 1
-        ditolak = hasil["skor_teratas"] == 0.0
+        # Definisi "ditolak" = tidak ada sitasi (sistem menolak menjawab).
+        # Sebelum 0.4.1 kriterianya skor_teratas == 0.0; itu keliru karena
+        # gerbang answerability menolak setelah retrieval, sehingga skor
+        # teratas tetap > 0 walau jawaban ditolak.
+        ditolak = not hasil["sitasi"]
         tolak_benar += 1 if ditolak else 0
         print(
-            f"[{'OK  ' if ditolak else 'GAGAL'}] {tanya[:52]:52s} -> ditolak={ditolak}"
+            f"[{'OK  ' if ditolak else 'GAGAL'}] {tanya[:52]:52s} -> "
+            f"ditolak={ditolak} (skor {hasil['skor_teratas']:.3f})"
         )
         continue
 
@@ -92,3 +97,9 @@ print(
     f"Penolakan benar  : {tolak_benar / total_tolak * 100:.1f}%  ({tolak_benar}/{total_tolak})"
 )
 print("=" * 78)
+
+# Gerbang regresi, bukan target tuning: baseline terdokumentasi 11/12 dan 2/2.
+# Script ini tidak diubah untuk mengejar angka; gerbang hanya mencegah
+# penurunan diam-diam saat kode berubah.
+if benar < total_tanya - 1 or tolak_benar < total_tolak:
+    raise SystemExit(1)

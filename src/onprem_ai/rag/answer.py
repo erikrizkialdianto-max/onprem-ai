@@ -94,12 +94,15 @@ def ask(
 
     teks, disensor = acl.redaksi(hasil["jawaban"])
     hasil["jawaban"] = teks
-    hasil["ditolak"] = False
+    # Tidak ada sitasi = sistem menolak menjawab, termasuk saat ACL menyaring
+    # seluruh dokumen. Jangan laporkan "dijawab" hanya karena request sukses.
+    hasil["ditolak"] = not bool(hasil["sitasi"])
     hasil["diredaksi"] = disensor
     hasil["latency_ms"] = 0
 
     outcome = "answered" if hasil["sitasi"] else "not_found"
-    return selesai(hasil, outcome)
+    alasan_kosong = None if hasil["sitasi"] else hasil.get("alasan")
+    return selesai(hasil, outcome, alasan_kosong)
 
 
 def siap():

@@ -6,7 +6,7 @@ Dokumentasi interaktif: http://127.0.0.1:8788/docs
 
 Aturan akses:
 - /health                      publik
-- /auth/login                  publik (dibatasi 5 percobaan/menit per IP)
+- /auth/login                  publik (dibatasi 5 kegagalan/menit per IP)
 - /auth/me, /auth/logout       butuh Bearer token
 - /ask, /classify, /documents  butuh Bearer token
 - /audit                       hanya role admin
@@ -16,9 +16,11 @@ Tier TIDAK diambil dari body request. Tier berasal dari role user yang login.
 
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from onprem_ai import __version__, settings
@@ -29,7 +31,22 @@ from onprem_ai.rag import acl, answer, generate, store
 
 BATAS_LOGIN = 5
 JENDELA_LOGIN = 60  # detik
-_percobaan = {}  # ip -> [timestamp, ...]
+_gagal = {}  # ip -> [timestamp kegagalan, ...]
+
+
+def _login_diizinkan(ip):
+    """Batasi hanya percobaan GAGAL; login sukses tidak menghabiskan kuota."""
+    sekarang = time.time()
+    riwayat = [t for t in _gagal.get(ip, []) if sekarang - t < JENDELA_LOGIN]
+    if riwayat:
+        _gagal[ip] = riwayat
+    else:
+        _gagal.pop(ip, None)
+    return len(riwayat) < BATAS_LOGIN
+
+
+def _catat_gagal(ip):
+    _gagal.setdefault(ip, []).append(time.time())
 
 
 @asynccontextmanager
@@ -107,17 +124,21 @@ def hanya_admin(user=Depends(pengguna_sekarang)):
     return user
 
 
-def _batas_login(ip):
-    sekarang = time.time()
-    riwayat = [t for t in _percobaan.get(ip, []) if sekarang - t < JENDELA_LOGIN]
-    _percobaan[ip] = riwayat
-    if len(riwayat) >= BATAS_LOGIN:
-        return False
-    riwayat.append(sekarang)
-    return True
-
-
 # --- Endpoint --------------------------------------------------------------
+
+
+DEMO_UI = Path(__file__).parent / "static" / "demo.html"
+
+
+@app.get("/demo", include_in_schema=False)
+def demo():
+    """Halaman demo ACL (HTML statis, tanpa CDN). Membandingkan public vs admin."""
+    return FileResponse(DEMO_UI, media_type="text/html")
+
+
+@app.get("/", include_in_schema=False)
+def akar():
+    return FileResponse(DEMO_UI, media_type="text/html")
 
 
 @app.get("/health")
@@ -136,7 +157,7 @@ def health():
 @app.post("/auth/login")
 def login(body: LoginBody, request: Request):
     ip = request.client.host if request.client else "?"
-    if not _batas_login(ip):
+    if not _login_diizinkan(ip):
         raise HTTPException(
             status_code=429,
             detail="Terlalu banyak percobaan login. Coba lagi sebentar.",
@@ -148,7 +169,9 @@ def login(body: LoginBody, request: Request):
         user_agent=request.headers.get("user-agent"),
     )
     if not sesi:
+        _catat_gagal(ip)
         raise HTTPException(status_code=401, detail="Email atau password salah.")
+    _gagal.pop(ip, None)
     return {"ok": True, **sesi}
 
 

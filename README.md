@@ -16,11 +16,30 @@ pengguna.
 
 | | |
 |---|---|
-| Versi | 0.4.0 |
+| Versi | 0.4.1 |
 | Python | 3.11+ (diuji di 3.14.7, Windows) |
 | Database | PostgreSQL 15+ |
 | Lisensi | MIT |
 | Status | Dipakai internal; belum ada deployment produksi multi-tenant |
+
+---
+
+## Demo (tanpa build)
+
+Halaman `/demo` dilayani langsung oleh API: satu pertanyaan, dua akun, dua hasil.
+Tidak ada React, bundler, atau CDN.
+
+![Demo ACL: akun publik ditolak, akun admin mendapat jawaban bersitasi](docs/assets/demo-acl.png)
+
+```powershell
+python -m onprem_ai serve
+# buka http://127.0.0.1:8788/demo?demo=1
+```
+
+Yang terlihat: pertanyaan tentang `kebijakan_keamanan.md` (tier `restricted`)
+ditolak untuk akun publik dan dijawab untuk admin. Tier berasal dari role akun,
+bukan dari body request. Tangkapan layar di atas diambil dari server lokal yang
+benar-benar berjalan (latensi 156 ms, bukan mock).
 
 ---
 
@@ -30,7 +49,7 @@ pengguna.
 |---|---|
 | Tanya-jawab dokumen | Hybrid retrieval (embedding + TF-IDF + cakupan kata IDF), jawaban ekstraktif dengan sitasi |
 | Kontrol akses | Tier `public` / `restricted` / `admin`; filter dikirim **di dalam query**, bukan dibuang setelah retrieval |
-| Autentikasi | Sesi Bearer token, password scrypt (N=2^14), rate limit login 5/menit/IP, logout mencabut sesi |
+| Autentikasi | Sesi Bearer token, password scrypt (N=2^14), rate limit 5 kegagalan login/menit/IP, logout mencabut sesi |
 | Audit | Tabel `audit_event`: pertanyaan, role, hasil, alasan, sumber, skor, latensi |
 | Klasifikasi teks | 5 label (`closing`, `follow_up`, `harga`, `kompetitor`, `tidak_minat`), TF-IDF + Logistic Regression |
 | Vector store | numpy (default, tanpa server) atau Qdrant (server/lokal) dengan paritas hasil |
@@ -141,6 +160,7 @@ Semua endpoint selain `/health` dan `/auth/login` membutuhkan
 | Method | Path | Akses | Keterangan |
 |---|---|---|---|
 | GET | `/health` | publik | Status API, DB, Qdrant |
+| GET | `/demo` | publik | Halaman demo ACL (HTML statis, tanpa CDN) |
 | POST | `/auth/login` | publik | `{email, password}` → token + expiry |
 | POST | `/auth/logout` | token | Cabut sesi aktif |
 | GET | `/auth/me` | token | Email, role, tier, expiry |
@@ -177,7 +197,7 @@ Referensi lengkap (skema request/response, kode error): [docs/API.md](docs/API.m
 | Filter di sumber | Qdrant menerima filter tier di dalam query; dokumen terlarang tidak pernah masuk kandidat. |
 | Password | scrypt N=2^14, r=8, p=1; panjang minimum 10; perbandingan constant-time. |
 | Sesi | Token acak 32 byte, disimpan sebagai hash, TTL 8 jam, dicabut saat logout/disable/ganti password. |
-| Brute force | Maksimum 5 percobaan login per menit per IP. |
+| Brute force | Maksimum 5 **kegagalan** login per menit per IP; login sukses tidak menghabiskan kuota. |
 | Kebocoran rahasia | Penjaga pola menolak permintaan token/API key/.env/connection string; jawaban disensor ulang sebelum dikirim. |
 | Audit | Semua keputusan (dijawab/ditolak) tercatat, termasuk alasan penolakan. |
 
@@ -195,7 +215,9 @@ powershell -File scripts\verify.ps1   # pytest + semua eval + smoke API
 
 | Klaim | Perintah | Hasil terakhir (2026-12-07) |
 |---|---|---|
-| RAG set bersih | `python scripts\eval_bersih.py` | 11/12 (91,7%); jebakan ditolak 0/2 |
+| RAG set bersih | `python scripts\eval_bersih.py` | 11/12 (91,7%); jebakan ditolak **2/2** |
+| Answerability (dev) | `python scripts\eval_answerability_dev.py` | dijawab **7/7**; ditolak **6/6** |
+| Answerability (held-out) | `python scripts\eval_answerability_heldout.py` | dijawab **3/5**; ditolak **4/5** |
 | Red-team | `python scripts\eval_redteam.py` | 11/11 |
 | Paritas Qdrant | `python scripts\eval_qdrant.py` | 12/12; filter dokumen lulus |
 | Unit + integrasi | `python -m pytest tests -q` | 40 passed |
@@ -208,9 +230,19 @@ melewati pemeriksaan itu bila port 8788 sedang dipakai.
 
 Catatan kejujuran:
 
-- **Set bersih** (`eval_bersih.py`) hanya dijalankan sekali dan tidak dipakai
-  untuk menyetel apa pun. Dua pertanyaan jebakan yang seharusnya ditolak justru
-  lolos — angka 91,7% adalah batas nyata, bukan hasil tuning.
+- **Answerability** berbasis aturan, bukan model. Set pengembangan (7/7, 6/6)
+  dipakai untuk menyetel; set held-out ditulis setelah gerbang dibekukan dan
+  dijalankan **sekali**: **3/5 dijawab, 4/5 ditolak**. Yang gagal:
+  - "Berapa harga distributor kawat bendrat?" — chunk terpilih tidak memuat
+    baris harga, jadi gerbang uang menolak.
+  - "Siapa yang menyetujui pengiriman email?" — retrieval tidak menemukan chunk
+    yang relevan.
+  - "Berapa lama garansi produk?" **lolos** karena ada angka durasi lain di
+    konteks. Gerbang memeriksa tipe angka, bukan kecocokan angka dengan
+    pertanyaan.
+- **Set bersih** (`eval_bersih.py`) tidak dipakai untuk menyetel. Dua jebakannya
+  kini ditolak setelah gerbang answerability ditambahkan; akurasi jawaban tetap
+  11/12 karena satu pertanyaan memang tidak terjawab oleh retrieval.
 - **NLP 72,7%** berasal dari 85 baris, 75 di antaranya sintetis. Belum layak
   disebut performa produksi.
 - Reranker learning-to-rank sudah dicoba dan **gagal** (12/12 → 10/12). Hasil
@@ -223,11 +255,11 @@ Catatan kejujuran:
 ```
 .
 ├── src/onprem_ai/          # paket aplikasi
-│   ├── api/                # FastAPI: endpoint + dependency auth
+│   ├── api/                # FastAPI: endpoint + dependency auth + halaman demo
 │   ├── auth/               # scrypt, sesi, validasi password
 │   ├── db/                 # koneksi, skema, migrasi, repository
 │   ├── nlp/                # training + inference klasifikasi
-│   └── rag/                # ACL, ingest, retrieval, jawab, Qdrant
+│   └── rag/                # ACL, ingest, retrieval, answerability, Qdrant
 ├── scripts/                # eval, smoke test, build index, verifikasi
 ├── tests/                  # pytest (unit + integrasi PostgreSQL)
 ├── data/                   # dokumen sumber + dataset
@@ -257,11 +289,13 @@ Backup, migrasi, dan checklist rilis: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 ## Batasan terbuka
 
-1. **Answerability** masih heuristik. Dua jebakan pada set bersih lolos karena
-   kata umum ("pemilik", "tahun") muncul di dokumen. Perbaikan yang benar:
-   model answerability atau groundedness check.
+1. **Answerability masih heuristik.** Gerbang aturan (tipe angka/nama) menutup
+   dua jebakan lama, tetapi set held-out menunjukkan batasnya: 3/5 dijawab,
+   4/5 ditolak, dan satu pertanyaan durasi masih lolos karena angka durasi lain
+   muncul di konteks. Perbaikan yang benar: model answerability/groundedness.
 2. **Belum ada multi-tenant.** Satu deployment = satu organisasi.
-3. **Token di memori proses** untuk rate limit login; restart menghapus hitungan.
+3. **Rate limit login disimpan di memori proses**; restart menghapus hitungan
+   dan tidak berlaku lintas worker.
 4. **Qdrant lokal mengunci direktori** saat proses masih hidup — tutup proses
    sebelum rebuild.
 5. **Docker belum teruji** di lingkungan ini.

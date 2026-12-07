@@ -22,7 +22,7 @@ from model2vec import StaticModel
 from sklearn.metrics.pairwise import cosine_similarity
 
 from onprem_ai import settings
-from onprem_ai.rag import acl
+from onprem_ai.rag import acl, answerability
 
 STORE = settings.INDEX_PATH
 
@@ -248,14 +248,17 @@ def _potong(teks, maks):
     return (potong[:sp] if sp > 0 else potong).rstrip() + " ..."
 
 
-def _tidak_ditemukan():
-    return {
+def _tidak_ditemukan(alasan=None):
+    hasil = {
         "ok": True,
         "jawaban": "Maaf, informasi tersebut tidak ditemukan di dokumen yang tersedia.",
         "sitasi": [],
         "skor_teratas": 0.0,
         "konteks": [],
     }
+    if alasan:
+        hasil["alasan"] = alasan
+    return hasil
 
 
 def jawab(
@@ -282,12 +285,21 @@ def jawab(
         or hasil[0]["skor"] < SKOR_MIN
         or (hasil[0]["overlap"] == 0 and hasil[0]["coverage"] < MIN_COVERAGE)
     ):
-        kosong = _tidak_ditemukan()
+        kosong = _tidak_ditemukan("tidak ada chunk yang cukup relevan")
         kosong["user_tier"] = user_tier
         return kosong
 
     ambang = max(SKOR_MIN, hasil[0]["skor"] * 0.92)
     relevan = [h for h in hasil if h["skor"] >= ambang][:2]
+
+    alasan = answerability.periksa(
+        pertanyaan, [h["chunk"]["text"] for h in relevan]
+    )
+    if alasan:
+        kosong = _tidak_ditemukan(alasan)
+        kosong["user_tier"] = user_tier
+        kosong["skor_teratas"] = round(hasil[0]["skor"], 3)
+        return kosong
 
     teratas = relevan[0]["chunk"]
     judul = teratas.get("heading") or ""

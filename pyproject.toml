@@ -52,7 +52,7 @@ onprem-ai = "onprem_ai.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-onprem_ai = ["db/*.sql"]
+onprem_ai = ["db/*.sql", "api/static/*.html"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
