@@ -1,0 +1,206 @@
+"""
+CLI tunggal: python -m onprem_ai <perintah>
+
+  serve        jalankan API (uvicorn)
+  ingest       bangun index hybrid, opsional isi Qdrant (--qdrant)
+  train-nlp    latih model klasifikasi
+  predict      klasifikasi satu teks
+  db migrate   buat/ubah skema + seed metadata dokumen
+  user ...     kelola akun (create/list/disable/password)
+"""
+
+import argparse
+import getpass
+import os
+import sys
+
+from onprem_ai import __version__, settings
+
+
+def _password_diminta(email):
+    dari_env = os.environ.get("ONPREM_USER_PASSWORD")
+    if dari_env:
+        return dari_env
+    if not sys.stdin.isatty():
+        raise SystemExit(
+            "Password tidak bisa ditanyakan di sesi non-interaktif. "
+            "Set ONPREM_USER_PASSWORD (atau jalankan di terminal)."
+        )
+    print(f"Membuat password untuk {email}")
+    pertama = getpass.getpass("Password   : ")
+    kedua = getpass.getpass("Ulangi     : ")
+    if pertama != kedua:
+        raise SystemExit("Password tidak sama.")
+    return pertama
+
+
+def cmd_serve(args):
+    import uvicorn
+
+    print(f"API     : http://{args.host}:{args.port}")
+    print(f"Swagger : http://{args.host}:{args.port}/docs")
+    uvicorn.run(
+        "onprem_ai.api.server:app",
+        host=args.host,
+        port=args.port,
+        reload=args.reload,
+    )
+    return 0
+
+
+def cmd_ingest(args):
+    from onprem_ai.rag import acl, store
+    from onprem_ai.rag.ingest import bangun_index
+
+    if settings.DATABASE_URL:
+        try:
+            from onprem_ai.db import repository
+
+            acl.set_tier_map(repository.dokumen_tier())
+            print("Kebijakan tier : PostgreSQL (tabel document)")
+        except Exception as exc:  # noqa: BLE001
+            print(f"Kebijakan tier : statis ({exc.__class__.__name__})")
+    else:
+        print("Kebijakan tier : statis (DATABASE_URL kosong)")
+
+    bangun_index()
+    if args.qdrant:
+        store.bangun(paksa=args.paksa)
+        store.tutup()
+    else:
+        print("\nIndex numpy selesai. Untuk vector store + ACL:")
+        print("  python -m onprem_ai ingest --qdrant")
+    return 0
+
+
+def cmd_train_nlp(args):
+    from onprem_ai.nlp.train import main
+
+    main()
+    return 0
+
+
+def cmd_predict(args):
+    from onprem_ai.nlp.predict import main
+
+    return main(args.teks)
+
+
+def cmd_db(args):
+    if args.aksi != "migrate":
+        raise SystemExit("Perintah db yang tersedia: migrate")
+    from onprem_ai.db.migrate import main
+
+    return main()
+
+
+def cmd_user(args):
+    from onprem_ai.auth import service as auth
+    from onprem_ai.db import repository
+
+    if args.aksi == "create":
+        password = _password_diminta(args.email)
+        try:
+            user = auth.buat_user(args.email, password, args.role)
+        except auth.AuthError as exc:
+            raise SystemExit(f"Gagal: {exc}") from exc
+        print(f"User dibuat: {user['email']} (role {user['role']}, id {user['id']})")
+        return 0
+
+    if args.aksi == "list":
+        baris = repository.daftar_user()
+        if not baris:
+            print("Belum ada user.")
+            return 0
+        print(f"{'id':>3}  {'email':32s} {'role':11s} aktif")
+        for u in baris:
+            print(f"{u['id']:>3}  {u['email']:32s} {u['role']:11s} {u['is_active']}")
+        return 0
+
+    if args.aksi == "disable":
+        hasil = repository.set_aktif(args.email, False)
+        if not hasil:
+            raise SystemExit(f"User tidak ditemukan: {args.email}")
+        repository.cabut_semua_sesi(hasil["id"])
+        print(f"User dinonaktifkan dan semua sesinya dicabut: {hasil['email']}")
+        return 0
+
+    if args.aksi == "enable":
+        hasil = repository.set_aktif(args.email, True)
+        if not hasil:
+            raise SystemExit(f"User tidak ditemukan: {args.email}")
+        print(f"User diaktifkan: {hasil['email']}")
+        return 0
+
+    if args.aksi == "password":
+        from onprem_ai.auth import passwords
+
+        password = _password_diminta(args.email)
+        try:
+            auth.validasi_password(password)
+        except auth.AuthError as exc:
+            raise SystemExit(f"Gagal: {exc}") from exc
+        hasil = repository.ganti_password(args.email, passwords.hash_password(password))
+        if not hasil:
+            raise SystemExit(f"User tidak ditemukan: {args.email}")
+        repository.cabut_semua_sesi(hasil["id"])
+        print(f"Password diganti, semua sesi lama dicabut: {hasil['email']}")
+        return 0
+
+    raise SystemExit(f"Perintah user tidak dikenal: {args.aksi}")
+
+
+def bangun_parser():
+    p = argparse.ArgumentParser(
+        prog="onprem-ai",
+        description="Asisten dokumen on-premise (RAG + ACL + klasifikasi).",
+    )
+    p.add_argument("--version", action="version", version=f"onprem-ai {__version__}")
+    sub = p.add_subparsers(dest="perintah", required=True)
+
+    s = sub.add_parser("serve", help="jalankan API HTTP")
+    s.add_argument("--host", default=settings.HOST)
+    s.add_argument("--port", type=int, default=settings.PORT)
+    s.add_argument("--reload", action="store_true")
+    s.set_defaults(func=cmd_serve)
+
+    s = sub.add_parser("ingest", help="bangun index hybrid + Qdrant")
+    s.add_argument("--qdrant", action="store_true", help="isi koleksi Qdrant")
+    s.add_argument("--paksa", action="store_true", help="bangun ulang koleksi")
+    s.set_defaults(func=cmd_ingest)
+
+    s = sub.add_parser("train-nlp", help="latih model klasifikasi")
+    s.set_defaults(func=cmd_train_nlp)
+
+    s = sub.add_parser("predict", help="klasifikasi satu teks")
+    s.add_argument("teks", nargs="*")
+    s.set_defaults(func=cmd_predict)
+
+    s = sub.add_parser("db", help="operasi database")
+    s.add_argument("aksi", choices=["migrate"])
+    s.set_defaults(func=cmd_db)
+
+    s = sub.add_parser("user", help="kelola akun")
+    su = s.add_subparsers(dest="aksi", required=True)
+    c = su.add_parser("create")
+    c.add_argument("--email", required=True)
+    c.add_argument(
+        "--role", choices=["public", "restricted", "admin"], default="public"
+    )
+    c.set_defaults(func=cmd_user)
+    su.add_parser("list").set_defaults(func=cmd_user)
+    for nama in ("disable", "enable", "password"):
+        d = su.add_parser(nama)
+        d.add_argument("--email", required=True)
+        d.set_defaults(func=cmd_user)
+
+    return p
+
+
+def main(argv=None):
+    args = bangun_parser().parse_args(argv)
+    return args.func(args) or 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

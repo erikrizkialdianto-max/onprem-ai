@@ -1,19 +1,38 @@
-# Qdrant lokal untuk RAG (tanpa cloud, tanpa GPU).
+# Layanan pendukung lokal: Qdrant + PostgreSQL.
 #
-# Jalankan:  docker compose up -d
-# Cek:       http://localhost:6333/dashboard
-# Hentikan:  docker compose down
+# Belum diuji di mesin pengembangan ini (Docker tidak terpasang).
+# Validasi dulu:  docker compose config
+# Jalankan      :  docker compose up -d
+# Qdrant        :  http://localhost:6333/dashboard
+# Hentikan      :  docker compose down
 #
-# Volume ./qdrant_data membuat data tetap ada setelah container mati.
-# Kalau Docker tidak tersedia, kode tetap jalan tanpa file ini:
-# QdrantClient(path=...) memakai storage/qdrant/ (mode lokal).
+# Tanpa Docker, aplikasi tetap jalan: QdrantClient(path=...) memakai
+# storage/qdrant/, dan PostgreSQL bisa dipakai versi portable.
 
 services:
+  postgres:
+    image: postgres:16
+    container_name: onprem-ai-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: onprem
+      POSTGRES_PASSWORD: onprem
+      POSTGRES_DB: onprem_ai
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./pgdata-docker:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U onprem -d onprem_ai"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   qdrant:
-    # Untuk produksi, ganti :latest dengan versi yang dipin,
-    # mis. qdrant/qdrant:v1.15.0, lalu uji ulang eval_qdrant.py.
+    # Untuk produksi, pin versi (mis. qdrant/qdrant:v1.15.0) lalu uji ulang
+    # scripts/eval_qdrant.py.
     image: qdrant/qdrant:latest
-    container_name: belajar-ai-qdrant
+    container_name: onprem-ai-qdrant
     restart: unless-stopped
     ports:
       - "6333:6333"   # REST + dashboard

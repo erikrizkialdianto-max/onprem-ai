@@ -1,0 +1,73 @@
+"""
+Konfigurasi aplikasi dari environment.
+
+Satu sumber untuk semua path dan koneksi. Tidak ada path relatif terhadap CWD,
+jadi aplikasi bisa dijalankan dari mana saja.
+"""
+
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _muat_env(path=None):
+    """Baca .env sederhana (KEY=VALUE) tanpa dependensi tambahan."""
+    path = Path(path or ROOT / ".env")
+    if not path.exists():
+        return
+    for baris in path.read_text(encoding="utf-8").splitlines():
+        baris = baris.strip()
+        if not baris or baris.startswith("#") or "=" not in baris:
+            continue
+        kunci, nilai = baris.split("=", 1)
+        kunci = kunci.strip()
+        nilai = nilai.strip().strip('"').strip("'")
+        os.environ.setdefault(kunci, nilai)
+
+
+_muat_env()
+
+
+def _path(env, default):
+    return Path(os.environ.get(env) or default).expanduser().resolve()
+
+
+# --- Direktori -------------------------------------------------------------
+
+DATA_DIR = _path("DATA_DIR", ROOT / "data")
+DOCS_DIR = _path("DOCS_DIR", DATA_DIR / "docs")
+DATASET_DIR = _path("DATASET_DIR", DATA_DIR / "datasets")
+STORAGE_DIR = _path("STORAGE_DIR", ROOT / "storage")
+
+INDEX_PATH = STORAGE_DIR / "index.joblib"
+QDRANT_DIR = STORAGE_DIR / "qdrant"
+MODEL_NLP_PATH = STORAGE_DIR / "models" / "model_nlp.joblib"
+MODEL_RERANK_PATH = STORAGE_DIR / "reranker.joblib"
+AUDIT_FALLBACK = STORAGE_DIR / "audit.jsonl"
+PERTANYAAN_LATIH = DATA_DIR / "pertanyaan_latih.json"
+
+# --- Koneksi & model -------------------------------------------------------
+
+DATABASE_URL = os.environ.get(
+    "DATABASE_URL",
+    "",
+).strip()
+
+QDRANT_URL = os.environ.get("QDRANT_URL", "").strip()
+QDRANT_API_KEY = os.environ.get("QDRANT_API_KEY", "").strip() or None
+QDRANT_COLLECTION = os.environ.get("QDRANT_COLLECTION", "sop_docs")
+
+MODEL_EMBEDDING = os.environ.get(
+    "MODEL_EMBEDDING", "minishlab/potion-multilingual-128M"
+)
+
+# --- HTTP & sesi -----------------------------------------------------------
+
+HOST = os.environ.get("HOST", "127.0.0.1")
+PORT = int(os.environ.get("PORT", "8788"))
+SESSION_TTL_HOURS = int(os.environ.get("SESSION_TTL_HOURS", "8"))
+MIN_PASSWORD_LENGTH = int(os.environ.get("MIN_PASSWORD_LENGTH", "10"))
+
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
+RAG_MODEL = os.environ.get("RAG_MODEL", "qwen2.5:1.5b")

@@ -1,0 +1,82 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "onprem-ai"
+version = "0.4.0"
+description = "Asisten dokumen on-premise: RAG dengan ACL per tier, klasifikasi teks, PostgreSQL, dan uji red-team."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { file = "LICENSE" }
+authors = [{ name = "Erik Rizki Aldianto" }]
+keywords = ["rag", "on-premise", "postgresql", "acl", "fastapi", "indonesian"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: System Administrators",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Security",
+  "Topic :: Text Processing",
+  "Typing :: Typed",
+]
+dependencies = [
+  "numpy==2.5.3",
+  "pandas==3.0.6",
+  "scikit-learn==1.9.1",
+  "joblib==1.6.0",
+  "pypdf==6.21.4",
+  "model2vec==0.11.0",
+  "qdrant-client==1.20.0",
+  "fastapi>=0.115",
+  "uvicorn>=0.30",
+  "psycopg[binary]>=3.2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.9", "httpx>=0.27"]
+
+[project.urls]
+Homepage = "https://github.com/erikrizkialdianto-max/belajar-ai"
+Repository = "https://github.com/erikrizkialdianto-max/belajar-ai"
+Issues = "https://github.com/erikrizkialdianto-max/belajar-ai/issues"
+Changelog = "https://github.com/erikrizkialdianto-max/belajar-ai/blob/main/CHANGELOG.md"
+
+[project.scripts]
+onprem-ai = "onprem_ai.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+onprem_ai = ["db/*.sql"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+markers = [
+  "integration: butuh PostgreSQL/Qdrant yang sudah terisi",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+exclude = ["storage", "data", "docs/learning"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+# E501: panjang baris diatur formatter.
+# B008: `Depends(...)` di default argumen adalah idiom FastAPI.
+# B905: zip() di sini selalu menerima urutan dengan panjang yang sama.
+ignore = ["E501", "B008", "B905"]
+
+[tool.ruff.lint.per-file-ignores]
+# Skrip menyisipkan src/ ke sys.path sebelum import paket.
+"scripts/*.py" = ["E402"]
+"tests/*.py" = ["E402"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["onprem_ai"]

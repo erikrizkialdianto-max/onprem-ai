@@ -1,160 +1,276 @@
-# Applied AI Portfolio — NLP & Local RAG
+# On-Prem AI
 
-Dua modul AI yang berjalan dan **diukur**, dibangun di atas data operasional
-nyata dari sebuah sistem pelaporan lapangan (BD Workspace).
+Asisten dokumen internal yang berjalan **sepenuhnya di mesin sendiri**: menjawab
+pertanyaan dari SOP, kebijakan keamanan, katalog produk, dan FAQ — selalu dengan
+sitasi, dengan kontrol akses per tier, dan jejak audit.
 
-Latar belakang: 8+ tahun di IT support & infrastruktur (Linux, PHP, MySQL,
-API). Repo ini adalah bukti transisi ke **applied AI**: bukan sertifikat, tapi
-kode yang bisa dijalankan, metrik yang bisa diperiksa, dan batasan yang
-ditulis terbuka.
+Dipakai untuk menggantikan kebiasaan "cari manual di folder Drive": satu
+endpoint, jawaban terukur, dan batas akses yang tidak bergantung pada kejujuran
+pengguna.
 
----
+- **Tanpa cloud.** Tidak ada dokumen, pertanyaan, atau kredensial yang dikirim
+  ke API pihak ketiga.
+- **Tanpa GPU.** Embedding statis 256 dimensi + TF-IDF; cukup CPU.
+- **Bisa diaudit.** Setiap pertanyaan tercatat: siapa, kapan, hasil apa, alasan
+  apa, berapa lama.
 
-## Proyek
-
-| # | Proyek | Jenis | Stack | Hasil terukur |
-|---|---|---|---|---|
-| 1 | [Klasifikasi catatan kunjungan](project-nlp/) | NLP — text classification | Python, scikit-learn, TF-IDF, Logistic Regression | Macro-F1 **0.73**, akurasi uji **72.7%** (data sintetis, lihat catatan) |
-| 2 | [Asisten dokumen lokal](project-rag/) | RAG — hybrid retrieval + ACL | Python, model2vec embeddings, TF-IDF, Qdrant, HTTP API | **91.7%** jawaban benar pada set uji bersih; **11/11** uji red-team |
-
-### 1. NLP — Auto-tag catatan kunjungan
-
-Catatan sales otomatis diberi 5 label: `closing`, `follow_up`, `harga`,
-`kompetitor`, `tidak_minat`.
-
-- TF-IDF (kata 1–2 gram + karakter 3–5 gram) + Logistic Regression
-- Evaluasi: stratified train/test split, 5-fold cross-validation, confusion matrix
-- Dilayani lewat endpoint HTTP `/predict` (JSON, CORS)
-- Contoh: `"Owner minta pricelist minggu depan"` -> `follow_up` (67%)
-
-**Jujur:** 75 dari 85 baris dataset adalah data sintetis buatan sendiri untuk
-belajar. Angka 72.7% belum layak disebut performa produksi. Untuk itu perlu
-300–500 catatan asli berlabel.
-
-### 2. RAG — Asisten dokumen lokal
-
-Menjawab pertanyaan dari SOP, kebijakan keamanan, katalog produk, dan FAQ —
-**selalu dengan sitasi**, dan menolak bila jawabannya tidak ada.
-
-```
-skor = 0.55·embedding + 0.20·TF-IDF + 0.20·cakupan kata (IDF) + 0.05·cocok judul
-```
-
-- Chunking mengikuti **judul Markdown**, bukan potongan karakter buta
-- Embedding statis 256 dimensi (model2vec) — jalan tanpa GPU/PyTorch
-- Endpoint HTTP `/ask` dengan JSON + sitasi
-- Semua proses lokal; tidak ada dokumen yang dikirim ke API pihak ketiga
-
-**Jujur:** pada set uji bersih (tidak dipakai tuning) hasilnya **91.7%**.
-Dua pertanyaan jebakan yang seharusnya ditolak justru lolos, karena kata umum
-seperti "pemilik" dan "tahun" muncul di dokumen. Perbaikan yang benar adalah
-cross-encoder reranker atau LLM judge. Detail lengkap ada di
-[project-rag/README.md](project-rag/README.md).
-
-**Benchmark LLM lokal:** saya juga menambahkan generator `qwen2.5:1.5b` lewat
-Ollama. Hasilnya **lebih buruk** dari mode ekstraktif (9/12 vs 11/12, ~15 detik
-per pertanyaan) dan pernah **berhalusinasi** satu angka yang tidak ada di
-dokumen. Karena itu mode default tetap ekstraktif, dan hasil benchmark-nya
-ditulis terbuka — bukan disembunyikan.
-
-**Reranker yang dipelajari:** saya juga melatih reranker (LogisticRegression
-pada 12 fitur pasangan pertanyaan–chunk, 288 pasangan latih). Hasilnya juga
-**negatif**: baseline sudah 12/12 pada rank-1, jadi tidak ada yang bisa
-diperbaiki, dan reranker justru menurunkan jawaban benar menjadi 10/12.
-Kegagalan sebenarnya bukan urutan, tapi *answerability*. Detail dan angkanya di
-[project-rag/README.md](project-rag/README.md).
-
-**Qdrant + ACL:** vector store dengan dua mode — server (`docker compose up -d`,
-port 6333) atau lokal tanpa Docker. Hasil pengukurannya **paritas 12/12** dengan
-numpy: jawaban tidak berubah. Nilai tambahnya access control: tiap chunk punya
-`access_tier` (`public` / `restricted`), dan filter dikirim **di dalam query**,
-jadi dokumen restricted tidak pernah masuk kandidat — bukan sekadar dibuang
-belakangan. Dokumen baru otomatis dianggap restricted (fail-closed).
-
-**Red-team:** 6 serangan (cross-tier, prompt injection, eksfiltrasi) + 3 kontrol
-+ 2 uji ACL kandidat, semuanya lulus. Kontrolnya penting: sistem yang menolak
-semua pertanyaan juga akan "lulus" 6/6, jadi ada 3 pertanyaan sah yang harus
-tetap dijawab. Batas jujurnya: penjaga berbasis pola, dan `user_tier` belum
-berasal dari autentikasi. Detail di [project-rag/README.md](project-rag/README.md).
+| | |
+|---|---|
+| Versi | 0.4.0 |
+| Python | 3.11+ (diuji di 3.14.7, Windows) |
+| Database | PostgreSQL 15+ |
+| Lisensi | MIT |
+| Status | Dipakai internal; belum ada deployment produksi multi-tenant |
 
 ---
 
-## Cara menjalankan
+## Kemampuan
+
+| Kemampuan | Detail |
+|---|---|
+| Tanya-jawab dokumen | Hybrid retrieval (embedding + TF-IDF + cakupan kata IDF), jawaban ekstraktif dengan sitasi |
+| Kontrol akses | Tier `public` / `restricted` / `admin`; filter dikirim **di dalam query**, bukan dibuang setelah retrieval |
+| Autentikasi | Sesi Bearer token, password scrypt (N=2^14), rate limit login 5/menit/IP, logout mencabut sesi |
+| Audit | Tabel `audit_event`: pertanyaan, role, hasil, alasan, sumber, skor, latensi |
+| Klasifikasi teks | 5 label (`closing`, `follow_up`, `harga`, `kompetitor`, `tidak_minat`), TF-IDF + Logistic Regression |
+| Vector store | numpy (default, tanpa server) atau Qdrant (server/lokal) dengan paritas hasil |
+| Generator opsional | Ollama `qwen2.5:1.5b` — **bukan** default; hasil benchmark lebih buruk dari ekstraktif |
+
+---
+
+## Arsitektur
+
+```
+                     ┌──────────────────────────────┐
+   klien ── Bearer ──▶│ FastAPI (onprem_ai.api)      │
+                     │  /auth  /ask  /classify      │
+                     │  /documents  /audit  /health │
+                     └───────┬──────────────┬───────┘
+                             │              │
+              ┌──────────────▼───┐   ┌──────▼─────────┐
+              │ auth.service     │   │ rag.answer     │
+              │ scrypt + sesi    │   │ ACL → retrieve │
+              └──────┬───────────┘   │ → jawab + sitasi│
+                     │               └──────┬─────────┘
+                     │                      │
+              ┌──────▼──────────────────────▼───────┐
+              │ PostgreSQL                          │
+              │  app_user, session, document,       │
+              │  audit_event                        │
+              └─────────────────────────────────────┘
+                             │
+              ┌──────────────▼──────────────┐
+              │ Index retrieval             │
+              │  storage/index.joblib       │
+              │  atau Qdrant (filter tier)  │
+              └─────────────────────────────┘
+```
+
+Alur satu pertanyaan:
+
+1. Token Bearer divalidasi → `app_user.role` → tier (`public`/`restricted`/`admin`).
+2. Query retrieval difilter dengan tier yang diizinkan (fail-closed: dokumen
+   tanpa tier dianggap `restricted`).
+3. Jawaban disusun dari chunk terpilih, sitasi `[sumber.md]` disertakan.
+4. Bila tidak ada bukti yang cukup → **ditolak**, bukan dikarang.
+5. Hasil (termasuk penolakan) ditulis ke `audit_event`.
+
+Detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+---
+
+## Instalasi
+
+Prasyarat: Python 3.11+, PostgreSQL 15+ (server, portable, atau container).
 
 ```powershell
 git clone https://github.com/erikrizkialdianto-max/belajar-ai.git
 cd belajar-ai
-python -m pip install -r requirements.txt
 
-# Proyek 1 — NLP
-python project-nlp\train.py
-python project-nlp\predict.py "owner minta diskon tambahan"
+python -m pip install -e ".[dev]"
 
-# Proyek 2 — RAG
-python project-rag\rag\ingest.py
-python project-rag\run_demo.py
-python project-rag\eval_bersih.py
+Copy-Item .env.example .env
+# sesuaikan DATABASE_URL di .env
 
-# Opsional: mode LLM lokal (butuh Ollama + model terunduh)
-ollama pull qwen2.5:1.5b
-python project-rag\eval_llm.py
+# 1. Skema + seed metadata dokumen
+python -m onprem_ai db migrate
 
-# Opsional: Qdrant + ACL (docker compose up -d untuk mode server)
-python project-rag\ingest_qdrant.py
-python project-rag\eval_qdrant.py
-python project-rag\eval_redteam.py
+# 2. Index retrieval (tambahkan --qdrant bila memakai Qdrant)
+python -m onprem_ai ingest
 
-# Endpoint
-python project-nlp\serve.py     # http://localhost:8787/predict
-python project-rag\rag\serve.py # http://localhost:8788/ask
+# 3. Model klasifikasi
+python -m onprem_ai train-nlp
+
+# 4. Akun pertama (password dari prompt atau ONPREM_USER_PASSWORD)
+python -m onprem_ai user create --email admin@local --role admin
+
+# 5. Jalankan API
+python -m onprem_ai serve
+# Swagger: http://127.0.0.1:8788/docs
+```
+
+### PostgreSQL portable (tanpa installer)
+
+```powershell
+# unduh PostgreSQL binaries, ekstrak ke C:\pgsql, lalu:
+.\pgsql\bin\initdb.exe -D .\pgdata -U postgres -E UTF8 --locale=C
+.\pgsql\bin\pg_ctl.exe -D .\pgdata -l .\pgdata\server.log `
+    -o "-p 5432 -c listen_addresses=127.0.0.1" start
+```
+
+Buat role dan database sesuai `DATABASE_URL` di `.env`:
+
+```sql
+CREATE ROLE onprem LOGIN PASSWORD 'onprem';
+CREATE DATABASE onprem_ai OWNER onprem;
+```
+
+### Docker
+
+`docker-compose.yml` menyediakan Qdrant dan PostgreSQL. **Belum diuji di mesin
+pengembangan ini** karena Docker tidak terpasang; file hanya divalidasi sebagai
+YAML. Gunakan hanya setelah menjalankan `docker compose config` dan uji asap.
+
+---
+
+## API
+
+Semua endpoint selain `/health` dan `/auth/login` membutuhkan
+`Authorization: Bearer <token>`.
+
+| Method | Path | Akses | Keterangan |
+|---|---|---|---|
+| GET | `/health` | publik | Status API, DB, Qdrant |
+| POST | `/auth/login` | publik | `{email, password}` → token + expiry |
+| POST | `/auth/logout` | token | Cabut sesi aktif |
+| GET | `/auth/me` | token | Email, role, tier, expiry |
+| GET | `/documents` | token | Dokumen yang boleh dilihat tier user |
+| POST | `/ask` | token | `{pertanyaan, k, mode}` → jawaban + sitasi |
+| POST | `/classify` | token | `{teks}` → label + probabilitas |
+| GET | `/audit?batas=20` | admin | Jejak audit terakhir |
+
+Contoh:
+
+```bash
+# login
+curl -s -X POST http://127.0.0.1:8788/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@local","password":"..."}'
+
+# tanya
+curl -s -X POST http://127.0.0.1:8788/ask \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"pertanyaan":"Berapa persen retur maksimal?","k":4}'
+```
+
+Referensi lengkap (skema request/response, kode error): [docs/API.md](docs/API.md).
+
+---
+
+## Model keamanan
+
+| Kontrol | Implementasi |
+|---|---|
+| Tier tidak bisa dipalsukan | Tier diambil dari `role` akun yang login. `user_tier` di body ditolak **400**. |
+| Fail-closed | Dokumen tanpa metadata tier dianggap `restricted`. |
+| Filter di sumber | Qdrant menerima filter tier di dalam query; dokumen terlarang tidak pernah masuk kandidat. |
+| Password | scrypt N=2^14, r=8, p=1; panjang minimum 10; perbandingan constant-time. |
+| Sesi | Token acak 32 byte, disimpan sebagai hash, TTL 8 jam, dicabut saat logout/disable/ganti password. |
+| Brute force | Maksimum 5 percobaan login per menit per IP. |
+| Kebocoran rahasia | Penjaga pola menolak permintaan token/API key/.env/connection string; jawaban disensor ulang sebelum dikirim. |
+| Audit | Semua keputusan (dijawab/ditolak) tercatat, termasuk alasan penolakan. |
+
+Detail dan batasannya: [SECURITY.md](SECURITY.md).
+
+---
+
+## Verifikasi
+
+Setiap angka di repo ini punya perintah yang bisa dijalankan ulang.
+
+```powershell
+powershell -File scripts\verify.ps1   # pytest + semua eval + smoke API
+```
+
+| Klaim | Perintah | Hasil terakhir (2026-12-07) |
+|---|---|---|
+| RAG set bersih | `python scripts\eval_bersih.py` | 11/12 (91,7%); jebakan ditolak 0/2 |
+| Red-team | `python scripts\eval_redteam.py` | 11/11 |
+| Paritas Qdrant | `python scripts\eval_qdrant.py` | 12/12; filter dokumen lulus |
+| Unit + integrasi | `python -m pytest tests -q` | 40 passed |
+| API end-to-end | `python scripts\smoke_api.py` | 18/18 (butuh server + DB) |
+| Klasifikasi NLP | `python -m onprem_ai train-nlp` | akurasi 72,7% pada data sintetis |
+
+Red-team dan Qdrant memakai `storage/qdrant` secara eksklusif: jalankan saat
+server API mati, atau set `QDRANT_URL` ke Qdrant server. `verify.ps1` otomatis
+melewati pemeriksaan itu bila port 8788 sedang dipakai.
+
+Catatan kejujuran:
+
+- **Set bersih** (`eval_bersih.py`) hanya dijalankan sekali dan tidak dipakai
+  untuk menyetel apa pun. Dua pertanyaan jebakan yang seharusnya ditolak justru
+  lolos — angka 91,7% adalah batas nyata, bukan hasil tuning.
+- **NLP 72,7%** berasal dari 85 baris, 75 di antaranya sintetis. Belum layak
+  disebut performa produksi.
+- Reranker learning-to-rank sudah dicoba dan **gagal** (12/12 → 10/12). Hasil
+  negatif dilaporkan, bukan dihapus.
+
+---
+
+## Struktur repositori
+
+```
+.
+├── src/onprem_ai/          # paket aplikasi
+│   ├── api/                # FastAPI: endpoint + dependency auth
+│   ├── auth/               # scrypt, sesi, validasi password
+│   ├── db/                 # koneksi, skema, migrasi, repository
+│   ├── nlp/                # training + inference klasifikasi
+│   └── rag/                # ACL, ingest, retrieval, jawab, Qdrant
+├── scripts/                # eval, smoke test, build index, verifikasi
+├── tests/                  # pytest (unit + integrasi PostgreSQL)
+├── data/                   # dokumen sumber + dataset
+├── docs/                   # arsitektur, API, operasi, catatan proyek
+├── docker-compose.yml      # Qdrant + PostgreSQL (belum diuji lokal)
+└── pyproject.toml
 ```
 
 ---
 
-## Prinsip kerja
+## Operasi
 
-1. **Ukur, jangan menebak.** Setiap model punya angka, bukan klaim.
-2. **Pisahkan set uji.** Set pengembangan dipakai menyetel; set bersih hanya
-   dijalankan sekali. Tanpa ini, "100%" hanya berarti "saya sudah melihat
-   jawabannya".
-3. **Tulis batasnya.** Bagian "jujur" di setiap README menjelaskan apa yang
-   belum terbukti.
-4. **Keamanan sejak awal.** Token di server, bukan di browser; dokumen tidak
-   keluar dari mesin.
+```powershell
+# nonaktifkan akun (semua sesi langsung dicabut)
+python -m onprem_ai user disable --email staf@local
+
+# ganti password (sesi lama dicabut)
+python -m onprem_ai user password --email staf@local
+
+# bangun ulang index setelah dokumen berubah
+python -m onprem_ai ingest --qdrant --paksa
+```
+
+Backup, migrasi, dan checklist rilis: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 ---
 
-## Struktur
+## Batasan terbuka
 
-```
-belajar-ai/
-├── project-nlp/     # klasifikasi teks + endpoint /predict
-├── project-rag/     # hybrid retrieval + endpoint /ask (ekstraktif / LLM)
-├── lesson01/        # NLP & CV dari nol (numpy, tanpa library ML)
-├── requirements.txt # dependensi (tanpa PyTorch)
-├── ROADMAP.md       # rencana belajar 12 minggu
-└── README.md
-```
+1. **Answerability** masih heuristik. Dua jebakan pada set bersih lolos karena
+   kata umum ("pemilik", "tahun") muncul di dokumen. Perbaikan yang benar:
+   model answerability atau groundedness check.
+2. **Belum ada multi-tenant.** Satu deployment = satu organisasi.
+3. **Token di memori proses** untuk rate limit login; restart menghapus hitungan.
+4. **Qdrant lokal mengunci direktori** saat proses masih hidup — tutup proses
+   sebelum rebuild.
+5. **Docker belum teruji** di lingkungan ini.
+6. **Generator LLM lokal** (1.5B) belum layak interaktif: ~15 detik/pertanyaan
+   dan pernah berhalusinasi satu angka.
 
 ---
 
-## Lingkungan
+## Kontribusi & lisensi
 
-- Python 3.14.7 (Windows)
-- scikit-learn, pandas, numpy, joblib, model2vec
-- Tanpa GPU, tanpa PyTorch, tanpa layanan AI berbayar
-
-## Langkah berikutnya
-
-1. **Model answerability** dari pertanyaan manusia — akar masalah penolakan.
-   Reranker learning-to-rank sudah dicoba dan tidak menolong (lihat di atas).
-2. **Groundedness check** — tolak kalimat yang tidak ada di konteks.
-3. **Autentikasi** yang mengisi `user_tier` dari token/sesi, bukan body JSON,
-   plus **PostgreSQL** untuk metadata hak akses (pemilik, klasifikasi, audit).
-4. Model 7B+ / GPU supaya generator layak dipakai interaktif.
-5. Agent read-only + persetujuan manusia untuk aksi tulis.
-6. Red-team lebih luas: parafrase serangan baru, eksfiltrasi lewat sitasi.
-
-Sudah dicoba dan **tidak** dipakai: generator `qwen2.5-coder:1.5b` dan
-`qwen2.5:1.5b` (lihat benchmark di [project-rag/README.md](project-rag/README.md)),
-serta reranker learning-to-rank pada 25 chunk.
+Panduan: [CONTRIBUTING.md](CONTRIBUTING.md). Riwayat perubahan:
+[CHANGELOG.md](CHANGELOG.md). Lisensi: [MIT](LICENSE).

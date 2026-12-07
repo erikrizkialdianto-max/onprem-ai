@@ -1,0 +1,55 @@
+"""
+Migrasi skema + seed metadata dokumen.
+
+Jalankan:  python -m onprem_ai db migrate
+"""
+
+from pathlib import Path
+
+from onprem_ai.db.connection import koneksi
+from onprem_ai.db.repository import simpan_dokumen
+from onprem_ai.rag import acl
+
+SCHEMA = Path(__file__).with_name("schema.sql")
+
+# Metadata awal. owner/classification sengaja eksplisit: di sistem nyata ini
+# yang menentukan siapa boleh melihat, bukan nama file.
+SEED = {
+    "produk.md": ("Katalog Produk", "public", "tim-produk", "internal"),
+    "faq_operasional.md": ("FAQ Operasional", "public", "tim-operasi", "internal"),
+    "sop_kunjungan.md": ("SOP Kunjungan Toko", "public", "tim-sales", "internal"),
+    "kebijakan_keamanan.md": (
+        "Kebijakan Keamanan AI",
+        "restricted",
+        "tim-keamanan",
+        "rahasia",
+    ),
+}
+
+
+def migrasi():
+    sql = SCHEMA.read_text(encoding="utf-8")
+    with koneksi() as conn:
+        conn.execute(sql)
+
+    for sumber, (judul, tier, owner, klasifikasi) in SEED.items():
+        simpan_dokumen(sumber, judul, tier, owner, klasifikasi)
+
+    # Pastikan tabel document dan kebijakan statis tidak saling bertentangan.
+    berbeda = {
+        s: (acl.tier_dokumen(s), t)
+        for s, (_, t, _, _) in SEED.items()
+        if acl.tier_dokumen(s) != t
+    }
+    return berbeda
+
+
+def main():
+    berbeda = migrasi()
+    print("=== MIGRASI SELESAI ===")
+    print("Tabel : document, app_user, user_session, audit_event")
+    print(f"Seed  : {len(SEED)} dokumen")
+    if berbeda:
+        print(f"PERINGATAN: tier statis berbeda dari seed: {berbeda}")
+        print("Perbarui STATIC_POLICY di acl.py supaya konsisten.")
+    return 1 if berbeda else 0
