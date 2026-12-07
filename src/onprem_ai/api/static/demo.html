@@ -199,6 +199,16 @@
         kredensial tidak tersedia. Untuk produksi, matikan halaman demo di
         reverse proxy atau gunakan akun sungguhan.
       </footer>
+
+      <div id="export-panel" style="margin-top: 24px; display: none;">
+        <button id="btn-export">Export JSON</button>
+        <input type="text" id="export-output" style="width: 100%; padding: 8px; margin-top: 8px; font-size: 13px; box-sizing: border-box;" readonly />
+      </div>
+
+      <div id="history-panel" style="margin-top: 24px; display: none;">
+        <button id="btn-history">Lihat Riwayat</button>
+        <div id="history-list" style="margin-top: 8px; max-height: 200px; overflow: auto; font-size: 12px;"></div>
+      </div>
     </main>
 
     <script>
@@ -267,6 +277,8 @@
         try {
           const token = await login(nama);
           const h = await tanya(token, pertanyaan);
+          // Confidence score dari server
+          const conf = Math.round((h.confidence_score || 0) * 100);
           if (h.ditolak || !h.sitasi || h.sitasi.length === 0) {
             setPill(k.pill, "ditolak", "tolak");
             k.isi.textContent = h.jawaban;
@@ -276,6 +288,9 @@
               alasan.textContent = "Alasan: " + h.alasan;
               k.sitasi.after(alasan);
             }
+            // Tampilkan confidence saat ditolak
+            k.meta.innerHTML = ["confidence " + conf + "%", h.latency_ms + " ms"]
+              .map((x) => "<span>" + x + "</span>").join("");
           } else {
             setPill(k.pill, "dijawab", "ok");
             k.isi.textContent = h.jawaban;
@@ -286,17 +301,30 @@
               chip.textContent = s.sumber + (s.bagian ? " · " + s.bagian : "");
               k.sitasi.appendChild(chip);
             }
+            // Tampilkan confidence saat jawab
+            k.meta.innerHTML = ["confidence " + conf + "%", "tier " + h.user_tier, h.latency_ms + " ms"]
+              .map((x) => "<span>" + x + "</span>").join("");
           }
-          const bagian = [
-            "tier " + h.user_tier,
-            "skor " + Number(h.skor_teratas || 0).toFixed(3),
-            h.latency_ms + " ms",
-          ];
-          k.meta.innerHTML = bagian.map((x) => "<span>" + x + "</span>").join("");
         } catch (e) {
           setPill(k.pill, "galat", "err");
           k.isi.textContent = String(e.message || e);
         }
+      }
+
+      // Simpan riwayat ke localStorage
+      function simpanRiwayat(nama, pertanyaan, hasil) {
+        const riwayat = JSON.parse(localStorage.getItem("demo_riwayat") || "[]");
+        riwayat.push({
+          waktu: new Date().toLocaleString(),
+          nama: nama,
+          pertanyaan: pertanyaan,
+          jawaban: hasil.jawaban,
+          confidence: hasil.confidence_score,
+          tier: hasil.user_tier,
+        });
+        // Simpan maksimal 10 entri
+        if (riwayat.length > 10) riwayat.shift();
+        localStorage.setItem("demo_riwayat", JSON.stringify(riwayat));
       }
 
       async function bandingkan() {
@@ -308,12 +336,62 @@
         await Promise.all([isiKartu("publik", pertanyaan), isiKartu("admin", pertanyaan)]);
         status.textContent = "selesai · " + Math.round(performance.now() - mulai) + " ms";
         tombol.disabled = false;
+
+        // Simpan riwayat setelah selesai
+        const h = await (await fetch("/ask", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ pertanyaan, k: 4 }),
+        })).json().catch(() => ({}));
+        // Ambil token admin dari sesi (jika ada) - simpan riwayat publik saja untuk sekarang
+        simpanRiwayat("publik", pertanyaan, h);
       }
 
-      tombol.addEventListener("click", bandingkan);
-      input.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") bandingkan();
+      // Export hasil ke JSON
+      function tampilkanExport() {
+        const riwayat = JSON.parse(localStorage.getItem("demo_riwayat") || "[]");
+        const output = JSON.stringify(riwayat, null, 2);
+        document.getElementById("export-output").value = output;
+        document.getElementById("export-panel").style.display = "block";
+      }
+
+      // Tampilkan riwayat
+      function tampilkanHistory() {
+        const riwayat = JSON.parse(localStorage.getItem("demo_riwayat") || "[]");
+        const list = document.getElementById("history-list");
+        list.innerHTML = "";
+        if (riwayat.length === 0) {
+          list.innerHTML = "<p class='kosong'>Belum ada riwayat pertanyaan.</p>";
+          return;
+        }
+        riwayat.reverse().forEach((entry) => {
+          const div = document.createElement("div");
+          div.style.padding = "4px 6px";
+          div.style.margin = "2px 0";
+          div.style.background = "#fafafa";
+          div.style.borderRadius = "4px";
+          div.style.fontSize = "12px";
+          div.innerHTML = `
+            <strong>[${entry.nama}] ${entry.waktu}</strong><br>
+            <span style="color: #5a6675; font-size: 11px;">${entry.pertanyaan}</span><br>
+            <span style="color: #157347;">confidence: ${entry.confidence}% | tier: ${entry.tier}</span>
+          `;
+          list.appendChild(div);
+        });
+      }
+
+      document.getElementById("btn-export").addEventListener("click", () => {
+        const text = document.getElementById("export-output").value;
+        const blob = new Blob([text], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "demo-riwayat.json";
+        a.click();
+        URL.revokeObjectURL(url);
       });
+
+      document.getElementById("btn-history").addEventListener("click", tampilkanHistory);
 
       if (otomatis) {
         bandingkan();
