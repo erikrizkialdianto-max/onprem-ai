@@ -3,8 +3,8 @@
 ## Lingkungan pengembangan
 
 ```powershell
-git clone https://github.com/erikrizkialdianto-max/belajar-ai.git
-cd belajar-ai
+git clone https://github.com/erikrizkialdianto-max/onprem-ai.git
+cd onprem-ai
 python -m pip install -e ".[dev]"
 Copy-Item .env.example .env
 ```

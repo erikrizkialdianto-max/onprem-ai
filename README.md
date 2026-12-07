@@ -84,8 +84,8 @@ Detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Prasyarat: Python 3.11+, PostgreSQL 15+ (server, portable, atau container).
 
 ```powershell
-git clone https://github.com/erikrizkialdianto-max/belajar-ai.git
-cd belajar-ai
+git clone https://github.com/erikrizkialdianto-max/onprem-ai.git
+cd onprem-ai
 
 python -m pip install -e ".[dev]"
 

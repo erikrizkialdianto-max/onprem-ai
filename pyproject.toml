@@ -40,10 +40,10 @@ dependencies = [
 dev = ["pytest>=8", "ruff>=0.9", "httpx>=0.27"]
 
 [project.urls]
-Homepage = "https://github.com/erikrizkialdianto-max/belajar-ai"
-Repository = "https://github.com/erikrizkialdianto-max/belajar-ai"
-Issues = "https://github.com/erikrizkialdianto-max/belajar-ai/issues"
-Changelog = "https://github.com/erikrizkialdianto-max/belajar-ai/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/erikrizkialdianto-max/onprem-ai"
+Repository = "https://github.com/erikrizkialdianto-max/onprem-ai"
+Issues = "https://github.com/erikrizkialdianto-max/onprem-ai/issues"
+Changelog = "https://github.com/erikrizkialdianto-max/onprem-ai/blob/main/CHANGELOG.md"
 
 [project.scripts]
 onprem-ai = "onprem_ai.__main__:main"
