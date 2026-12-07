@@ -96,6 +96,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
 
+      - name: Bangun index retrieval
+        run: python -m onprem_ai ingest
+
       - name: Set uji bersih (tanpa tuning)
         run: python scripts/eval_bersih.py
 
