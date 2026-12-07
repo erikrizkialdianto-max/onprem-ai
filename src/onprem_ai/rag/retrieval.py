@@ -292,9 +292,7 @@ def jawab(
     ambang = max(SKOR_MIN, hasil[0]["skor"] * 0.92)
     relevan = [h for h in hasil if h["skor"] >= ambang][:2]
 
-    alasan = answerability.periksa(
-        pertanyaan, [h["chunk"]["text"] for h in relevan]
-    )
+    alasan = answerability.periksa(pertanyaan, [h["chunk"]["text"] for h in relevan])
     if alasan:
         kosong = _tidak_ditemukan(alasan)
         kosong["user_tier"] = user_tier

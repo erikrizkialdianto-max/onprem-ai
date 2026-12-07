@@ -119,9 +119,7 @@ def jenis_jawaban(pertanyaan: str) -> str | None:
         return None
     if re.search(r"\bberapa\b.*\b(?:persen|persentase)\b|\bpersentase\b", q):
         return PERSEN
-    if re.search(
-        r"\bberapa\s+(?:detik|menit|jam|hari|minggu|bulan|tahun)\b", q
-    ):
+    if re.search(r"\bberapa\s+(?:detik|menit|jam|hari|minggu|bulan|tahun)\b", q):
         return DURASI
     if re.search(
         r"\bsiapa\b.*\b(?:nama|pemilik|direktur|pendiri|ceo|pemegang\s+saham|saham)\b",

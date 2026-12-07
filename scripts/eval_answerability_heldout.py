@@ -63,7 +63,9 @@ def main() -> int:
     total_jawab = len(HARUS_DIJAWAB)
     total_tolak = len(HARUS_DITOLAK)
     print("\n" + "=" * 78)
-    print(f"Jawaban benar    : {benar}/{total_jawab} ({100 * benar / total_jawab:.1f}%)")
+    print(
+        f"Jawaban benar    : {benar}/{total_jawab} ({100 * benar / total_jawab:.1f}%)"
+    )
     print(
         f"Penolakan benar  : {ditolak_benar}/{total_tolak} "
         f"({100 * ditolak_benar / total_tolak:.1f}%)"

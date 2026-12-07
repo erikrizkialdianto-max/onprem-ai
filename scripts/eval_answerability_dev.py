@@ -15,13 +15,21 @@ from onprem_ai.rag.retrieval import jawab  # noqa: E402
 
 # (pertanyaan, sumber, kata_kunci_jawaban) - harus dijawab
 HARUS_DIJAWAB = [
-    ("Berapa persen retur maksimal agar produk baru lolos uji?", "produk.md", "5 persen"),
+    (
+        "Berapa persen retur maksimal agar produk baru lolos uji?",
+        "produk.md",
+        "5 persen",
+    ),
     ("Berapa lama data lokal di browser bertahan?", "faq_operasional.md", "cache"),
     ("Berapa harga eceran PVC Board?", "produk.md", "225.000"),
     ("Siapa yang meninjau catatan kunjungan?", "faq_operasional.md", "manajer"),
     ("Apa itu selang Trilliun?", "produk.md", "trilliun"),
     ("Berapa persen margin toko?", "produk.md", "16 persen"),
-    ("Apa tanda skema Google Sheet perlu diperbarui?", "faq_operasional.md", "setupallsheets"),
+    (
+        "Apa tanda skema Google Sheet perlu diperbarui?",
+        "faq_operasional.md",
+        "setupallsheets",
+    ),
 ]
 
 # Harus ditolak: tidak ada jawabannya di dokumen
@@ -67,7 +75,9 @@ def main() -> int:
     total_jawab = len(HARUS_DIJAWAB)
     total_tolak = len(HARUS_DITOLAK)
     print("\n" + "=" * 78)
-    print(f"Jawaban benar    : {benar}/{total_jawab} ({100 * benar / total_jawab:.1f}%)")
+    print(
+        f"Jawaban benar    : {benar}/{total_jawab} ({100 * benar / total_jawab:.1f}%)"
+    )
     print(
         f"Penolakan benar  : {ditolak_benar}/{total_tolak} "
         f"({100 * ditolak_benar / total_tolak:.1f}%)"
