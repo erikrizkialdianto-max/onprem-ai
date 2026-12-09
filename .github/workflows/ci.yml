@@ -158,6 +158,9 @@ jobs:
       - name: Ingest + isi Qdrant
         run: python -m onprem_ai ingest --qdrant --paksa
 
+      - name: Latih model klasifikasi
+        run: python -m onprem_ai train-nlp
+
       - name: Semua tes (unit + integrasi)
         run: python -m pytest tests -q
 
