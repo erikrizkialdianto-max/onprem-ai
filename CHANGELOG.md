@@ -3,6 +3,17 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan
 [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.6.2] - 2026-12-09
+
+### Diubah
+
+- GitHub Actions dinaikkan ke versi mayor terbaru: `actions/checkout@v7` dan
+  `actions/setup-python@v7`. Menghapus peringatan deprecation Node.js 20 di log
+  CI. Keduanya berjalan di Node.js 24 (runner GitHub-hosted sudah memenuhi
+  syarat minimum v2.327.1).
+- Input yang dipakai workflow (`python-version`, `cache: pip`) masih didukung
+  di v7; tidak ada input yang dihapus yang terdampak.
+
 ## [0.6.1] - 2026-12-09
 
 ### Ditambahkan
