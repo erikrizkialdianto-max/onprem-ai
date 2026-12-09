@@ -101,7 +101,7 @@ dicampur ke korpus contoh agar hasil evaluasi tetap dapat dibandingkan.
 | API end-to-end | `python scripts/smoke_api.py` | 21/21 |
 | Kepatuhan & approval | `python -m pytest tests/test_compliance.py tests/test_approval.py -q` | semua lulus |
 | Streaming LLM | `python -m pytest tests/test_streaming.py -q` | 5 lulus (tanpa Ollama) |
-| CI | push ke `main` | 4 job dasar hijau di `v0.6.2`; job `Docker compose end-to-end` ditambahkan di `v0.7.0` dan hasilnya dilihat di run berikutnya |
+| CI | push ke `main` | 5/5 job hijau, termasuk `Docker compose end-to-end` (run `48259050663`) |
 
 Prinsip: setiap angka punya perintah yang bisa dijalankan ulang, dan hasil
 negatif tidak dihapus (mis. reranker gagal 12/12 → 10/12).

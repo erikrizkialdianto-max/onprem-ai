@@ -194,8 +194,9 @@ powershell -ExecutionPolicy Bypass -File scripts/dev_up.ps1 -RebuildQdrant
 
 `docker-compose.yml` menyediakan Qdrant dan PostgreSQL. Konfigurasi ini
 **diuji otomatis di CI**: job `Docker compose end-to-end` menyalakan kedua
-layanan, menjalankan migrasi, mengisi Qdrant, menjalankan seluruh tes, lalu
-`scripts/smoke_api.py`. Di mesin pengembangan Windows ini Docker tidak
+layanan, menjalankan migrasi, membuat akun uji, mengisi Qdrant, melatih model
+klasifikasi, menjalankan seluruh tes, lalu `scripts/smoke_api.py` (21/21). Run
+terakhir: semua job hijau. Di mesin pengembangan Windows ini Docker tidak
 terpasang, jadi verifikasi lokal belum dilakukan — jangan menganggapnya sudah
 teruji di mesin Anda hanya karena CI hijau.
 
