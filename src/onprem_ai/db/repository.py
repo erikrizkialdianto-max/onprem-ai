@@ -431,6 +431,48 @@ def ambil_action_request(action_id):
         ).fetchone()
 
 
+def notifikasi(email, role):
+    """Inbox polling dari tabel yang sudah ada. Tanpa tabel baru."""
+    with koneksi() as conn:
+        deviasi = conn.execute(
+            """
+            SELECT d.id, d.status, d.due_date, d.created_at,
+                   f.rule_id, f.severity, f.source_file
+            FROM deviation d
+            JOIN compliance_finding f ON f.id = d.finding_id
+            WHERE d.owner_email = %s AND d.status <> 'resolved'
+            ORDER BY d.due_date NULLS LAST, d.id DESC
+            LIMIT 50
+            """,
+            (email,),
+        ).fetchall()
+        menunggu = conn.execute(
+            """
+            SELECT id, action_type, reason, ts
+            FROM action_request
+            WHERE requested_by = %s AND status = 'pending'
+            ORDER BY id DESC LIMIT 50
+            """,
+            (email,),
+        ).fetchall()
+        perlu = []
+        if role == "admin":
+            perlu = conn.execute(
+                """
+                SELECT id, action_type, reason, requested_by, ts
+                FROM action_request
+                WHERE status = 'pending' AND requested_by <> %s
+                ORDER BY id DESC LIMIT 50
+                """,
+                (email,),
+            ).fetchall()
+    return {
+        "deviasi": deviasi,
+        "menunggu": menunggu,
+        "perlu_persetujuan": perlu,
+    }
+
+
 def putuskan_action_request(action_id, decision, aktor, note):
     """Setujui/tolak aksi. Aksi deterministik dieksekusi di transaksi sama."""
     if decision not in ("approved", "rejected"):
@@ -494,30 +536,45 @@ def _eksekusi_aksi(conn, aksi, aktor, note):
     if not dev:
         raise ValueError(f"deviasi {deviasi_id} tidak ditemukan")
 
-    if dev["status"] != "resolved":
+    if dev["status"] == "resolved":
+        # Idempoten: jangan tulis ulang resolved_at / resolution_note.
         conn.execute(
             """
-            UPDATE deviation
-            SET status = 'resolved',
-                resolved_at = now(),
-                resolution_note = %s
+            UPDATE action_request
+            SET executed_at = now(), execution_note = %s
             WHERE id = %s
             """,
-            (f"Ditutup lewat persetujuan aksi #{aksi['id']}: {note}", deviasi_id),
+            (f"deviasi {deviasi_id} sudah resolved; tidak ada perubahan", aksi["id"]),
         )
-        conn.execute(
-            """
-            INSERT INTO deviation_follow_up
-                (deviation_id, author_email, note, status_from, status_to)
-            VALUES (%s, %s, %s, %s, 'resolved')
-            """,
-            (
-                deviasi_id,
-                f"system:approval:{(aktor or {}).get('email')}",
-                f"Aksi #{aksi['id']} disetujui: {note}",
-                dev["status"],
-            ),
-        )
+        return {
+            "action_type": aksi["action_type"],
+            "deviation_id": deviasi_id,
+            "status": "already_resolved",
+        }
+
+    conn.execute(
+        """
+        UPDATE deviation
+        SET status = 'resolved',
+            resolved_at = now(),
+            resolution_note = %s
+        WHERE id = %s
+        """,
+        (f"Ditutup lewat persetujuan aksi #{aksi['id']}: {note}", deviasi_id),
+    )
+    conn.execute(
+        """
+        INSERT INTO deviation_follow_up
+            (deviation_id, author_email, note, status_from, status_to)
+        VALUES (%s, %s, %s, %s, 'resolved')
+        """,
+        (
+            deviasi_id,
+            f"system:approval:{(aktor or {}).get('email')}",
+            f"Aksi #{aksi['id']} disetujui: {note}",
+            dev["status"],
+        ),
+    )
     conn.execute(
         """
         UPDATE action_request

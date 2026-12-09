@@ -45,12 +45,22 @@ Laporan/pertanyaan
    │
    ├─ Deviasi ──► open → acknowledged → resolved + riwayat follow-up
    │
-   └─ Aksi ──► pending → approved/rejected oleh admin LAIN
-                 └─ aksi deterministik dieksekusi dalam transaksi yang sama
+   ├─ Aksi ──► pending → approved/rejected oleh admin LAIN
+   │             └─ aksi deterministik dieksekusi dalam transaksi yang sama
+   │
+   └─ Inbox ──► GET /notifications (deviasi terbuka, aksi menunggu)
 ```
 
 Komponen: FastAPI, PostgreSQL, Qdrant/numpy, scikit-learn, model2vec, Ollama
 (opsional). Tidak ada dependensi ke API cloud.
+
+**Catatan domain:** demo ini memakai kasus **distributor bahan bangunan**
+(SOP kunjungan toko, katalog produk, FAQ operasional). Mesin kepatuhan dan
+approval tidak terikat domain — yang diganti hanya dokumen SOP dan
+`rules.json`. Untuk operasi maritim, pola yang sama dipakai dengan aturan
+seperti checklist keberangkatan dan larangan berlayar tanpa izin, tanpa
+mengubah kode inti. Saya sengaja tidak mencampur dokumen maritim ke corpus
+demo agar hasil evaluasi tetap bisa dibandingkan.
 
 ---
 
@@ -82,9 +92,10 @@ bisa dijalankan ulang.
 | Generalisasi answerability | `python scripts/eval_answerability_heldout.py` | 3/5 dijawab; 4/5 ditolak (dilaporkan apa adanya) |
 | Red-team | `python scripts/eval_redteam.py` | 11/11 |
 | Paritas Qdrant | `python scripts/eval_qdrant.py` | 12/12 |
-| Unit + integrasi | `python -m pytest tests -q` | 57 lulus (5 integrasi di-skip tanpa DB) |
+| Unit + integrasi | `python -m pytest tests -q` | 63 lulus (6 integrasi di-skip tanpa DB) |
 | API end-to-end | `python scripts/smoke_api.py` | 18/18 |
-| Kepatuhan & approval (baru) | `python -m pytest tests/test_compliance.py tests/test_approval.py -q` | semua lulus |
+| Kepatuhan & approval | `python -m pytest tests/test_compliance.py tests/test_approval.py -q` | semua lulus |
+| CI GitHub Actions | push ke `main` | 6/6 job hijau (unit 3 versi Python, integrasi PostgreSQL, gerbang RAG, docker) |
 
 Prinsip pengujian: setiap angka punya perintah yang bisa dijalankan ulang, dan
 hasil negatif tidak dihapus (mis. reranker gagal 12/12 → 10/12).
@@ -119,6 +130,8 @@ Belum terukur / perlu pilot:
 | Pemeriksaan kepatuhan SOP | `compliance/` + endpoint `/compliance/check` |
 | Pencatatan & tindak lanjut penyimpangan | `deviation`, `deviation_follow_up` |
 | Otomasi dengan persetujuan manusia | `action_request`, `approval_event`, pemisahan tugas |
+| Inbox tindak lanjut | `GET /notifications`: deviasi terbuka + aksi yang menunggu |
+| Menerjemahkan SOP ke aturan yang bisa diuji | `rules.json` + CLI `compliance rules`/`check` (exit code 2 saat ada pelanggaran) |
 | Integrasi API/DB | FastAPI + PostgreSQL + Qdrant |
 | Pengujian kualitas | Eval RAG, red-team, unit/integration, smoke |
 | Kerahasiaan & akses | On-prem, ACL tier, audit, redaksi rahasia |

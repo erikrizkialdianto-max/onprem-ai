@@ -16,7 +16,7 @@ pengguna.
 
 | | |
 |---|---|
-| Versi | 0.5.1 |
+| Versi | 0.6.0 |
 | Python | 3.12+ (diuji di 3.14.7, Windows) |
 | Database | PostgreSQL 15+ |
 | Lisensi | MIT |
@@ -54,6 +54,7 @@ benar-benar berjalan (latensi 156 ms, bukan mock).
 | Kepatuhan SOP | Aturan yang disepakati (`data/compliance/rules.json`), temuan bersitasi, status `compliant`/`violation`/`unclear` |
 | Tindak lanjut | Deviasi `open` → `acknowledged` → `resolved` + riwayat follow-up |
 | Persetujuan manusia | Aksi `pending` hanya bisa disetujui admin lain; aksi deterministik dieksekusi dalam transaksi yang sama |
+| Inbox tindak lanjut | `GET /notifications`: deviasi terbuka, aksi menunggu, dan untuk admin: aksi yang perlu disetujui |
 | Klasifikasi teks | 5 label (`closing`, `follow_up`, `harga`, `kompetitor`, `tidak_minat`), TF-IDF + Logistic Regression |
 | Vector store | numpy (default, tanpa server) atau Qdrant (server/lokal) dengan paritas hasil |
 | Generator opsional | Ollama `qwen2.5:1.5b` — **bukan** default; hasil benchmark lebih buruk dari ekstraktif |
@@ -147,6 +148,14 @@ CREATE ROLE onprem LOGIN PASSWORD 'onprem';
 CREATE DATABASE onprem_ai OWNER onprem;
 ```
 
+Atau satu perintah untuk menyalakan PostgreSQL + migrasi + API:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/dev_up.ps1
+# bangun ulang Qdrant (API harus berhenti):
+powershell -ExecutionPolicy Bypass -File scripts/dev_up.ps1 -RebuildQdrant
+```
+
 ### Docker
 
 `docker-compose.yml` menyediakan Qdrant dan PostgreSQL. **Belum diuji di mesin
@@ -181,6 +190,7 @@ Semua endpoint selain `/health` dan `/auth/login` membutuhkan
 | GET | `/actions` | token | Daftar aksi |
 | POST | `/actions/{id}/approve` | admin | Setujui aksi (bukan pemohon) |
 | POST | `/actions/{id}/reject` | admin | Tolak aksi |
+| GET | `/notifications` | token | Inbox polling: deviasi saya, aksi saya, dan aksi yang menunggu persetujuan |
 
 Contoh:
 
@@ -233,7 +243,7 @@ powershell -File scripts\verify.ps1   # pytest + semua eval + smoke API
 | Answerability (held-out) | `python scripts\eval_answerability_heldout.py` | dijawab **3/5**; ditolak **4/5** |
 | Red-team | `python scripts\eval_redteam.py` | 11/11 |
 | Paritas Qdrant | `python scripts\eval_qdrant.py` | 12/12; filter dokumen lulus |
-| Unit + integrasi | `python -m pytest tests -q` | 57 passed, 5 di-skip tanpa DB |
+| Unit + integrasi | `python -m pytest tests -q` | 63 passed, 6 di-skip tanpa DB |
 | API end-to-end | `python scripts\smoke_api.py` | 18/18 (butuh server + DB) |
 | Klasifikasi NLP | `python -m onprem_ai train-nlp` | akurasi 72,7% pada data sintetis |
 

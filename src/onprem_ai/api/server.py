@@ -518,6 +518,25 @@ def daftar_aksi(
     return {"ok": True, "jumlah": len(baris), "aksi": baris}
 
 
+@app.get("/notifications")
+def notifikasi(user=Depends(pengguna_sekarang)):
+    """Inbox polling: deviasi saya, aksi saya, dan aksi yang menunggu saya.
+
+    Ini bukan push notification. Klien memanggil endpoint ini berkala; tidak
+    ada tabel baru, sehingga isinya selalu konsisten dengan tabel sumber.
+    """
+    data = repository.notifikasi(user["email"], user["role"])
+    return {
+        "ok": True,
+        "jumlah": {
+            "deviasi_terbuka": len(data["deviasi"]),
+            "aksi_menunggu": len(data["menunggu"]),
+            "perlu_persetujuan": len(data["perlu_persetujuan"]),
+        },
+        **data,
+    }
+
+
 def _putuskan(action_id, decision, body, user):
     try:
         hasil = repository.putuskan_action_request(action_id, decision, user, body.note)

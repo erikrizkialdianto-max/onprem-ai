@@ -3,6 +3,26 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan
 [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.6.0] - 2026-12-09
+
+### Ditambahkan
+
+- Endpoint `GET /notifications`: inbox polling yang merangkum deviasi terbuka
+  milik pengguna, aksi yang masih menunggu keputusan, dan untuk admin, aksi
+  pengguna lain yang menunggu persetujuan. Dihitung langsung dari tabel
+  `deviation` dan `action_request`; tidak ada tabel notifikasi baru yang bisa
+  basi.
+- Uji integrasi untuk inbox dan eksekusi idempoten.
+- `scripts/dev_up.ps1`: satu perintah untuk menyalakan PostgreSQL portable,
+  migrasi, (opsional) rebuild Qdrant, lalu menjalankan API.
+
+### Diubah
+
+- Eksekutor `tutup_deviasi` kini idempoten: bila deviasi sudah `resolved`,
+  approval mengembalikan `already_resolved` tanpa menimpa `resolved_at` atau
+  catatan resolusi.
+- Versi 0.6.0.
+
 ## [0.5.1] - 2026-12-09
 
 ### Diperbaiki

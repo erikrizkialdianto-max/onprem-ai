@@ -111,6 +111,7 @@ Semua endpoint butuh `Authorization: Bearer <token>`, kecuali disebut lain.
 | GET | `/actions` | token | Daftar aksi |
 | POST | `/actions/{id}/approve` | admin | Setujui aksi |
 | POST | `/actions/{id}/reject` | admin | Tolak aksi |
+| GET | `/notifications` | token | Inbox polling: deviasi saya, aksi saya, dan (admin) aksi yang menunggu persetujuan |
 
 ### Contoh
 
@@ -177,6 +178,8 @@ Respons `/compliance/check`:
 | User publik melihat aturan dokumen restricted | `service.aturan_terlihat()` memfilter dengan tier; default `restricted` (fail-closed) |
 | Pemohon menyetujui aksinya sendiri | `approval.boleh_memutuskan()` menolak email yang sama |
 | Aksi dieksekusi dua kali | Status harus `pending`; keputusan berikutnya ditolak |
+| Deviasi sudah resolved sebelum aksi disetujui | Eksekutor idempoten: `already_resolved`, `resolved_at`/catatan tidak ditimpa |
+| Notifikasi basi atau hilang | `/notifications` dihitung langsung dari tabel `deviation` dan `action_request`; tidak ada salinan yang bisa menyimpang |
 | Aksi disetujui tapi eksekusi gagal | Eksekusi deterministik berada di transaksi yang sama; gagal = rollback |
 | Riwayat tindak lanjut hilang | `deviation_follow_up` append-only per perubahan status |
 | Deviasi ganda untuk satu temuan | UNIQUE `deviation.finding_id` |
