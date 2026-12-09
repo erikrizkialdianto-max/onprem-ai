@@ -3,6 +3,26 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan
 [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.6.1] - 2026-12-09
+
+### Ditambahkan
+
+- Deretan **contoh pertanyaan** di `/demo` yang bisa diklik: tiga pertanyaan
+  bertier restricted (hanya admin), dua yang dijawab untuk semua peran, dan
+  satu yang memang tidak ada di dokumen sehingga ditolak untuk semua peran.
+
+### Diperbaiki
+
+- Tombol **Bandingkan** di `/demo` tidak melakukan apa pun karena tidak pernah
+  dipasangi event listener. Halaman hanya menjalankan perbandingan sekali saat
+  dibuka dengan `?demo=1`. Kini tombol dan tombol Enter berfungsi.
+- Demo mengirim satu `/ask` tambahan tanpa token (401 di log) hanya untuk
+  menyimpan riwayat. Panggilan itu dihapus; riwayat sekarang memakai hasil
+  kedua kartu yang sudah terautentikasi.
+- Label "confidence" selalu 0% karena server tidak mengirim
+  `confidence_score`. Diganti menjadi **skor** retrieval (`skor_teratas`),
+  supaya tidak menyiratkan probabilitas model.
+
 ## [0.6.0] - 2026-12-09
 
 ### Ditambahkan

@@ -57,6 +57,29 @@
       .panel h2 { margin: 0 0 4px; font-size: 15px; }
       .hint { color: var(--tinta-lembut); font-size: 13px; margin: 0 0 12px; }
       .row { display: flex; gap: 10px; flex-wrap: wrap; }
+      .contoh {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        align-items: center;
+        margin-top: 12px;
+      }
+      .contoh-label { font: 12px var(--mono); color: var(--tinta-lembut); }
+      .contoh-chip {
+        background: #eef2fa;
+        color: #2b4670;
+        border: 1px solid var(--garis);
+        font: 12px var(--mono);
+        font-weight: 400;
+        padding: 4px 9px;
+        border-radius: 999px;
+        cursor: pointer;
+      }
+      .contoh-chip:hover { background: #e2e9f6; }
+      .contoh-chip[data-tier="restricted"]::before {
+        content: "🔒 ";
+        font-size: 10px;
+      }
       input[type="text"], textarea {
         flex: 1 1 420px;
         padding: 10px 12px;
@@ -160,6 +183,51 @@
         <div class="row">
           <input id="tanya" type="text" value="Kalau ada serangan prompt injection, itu diuji di fase berapa?" />
           <button id="jalan">Bandingkan</button>
+        </div>
+        <div class="contoh" id="contoh">
+          <span class="contoh-label">Contoh:</span>
+          <button
+            type="button"
+            class="contoh-chip"
+            data-tier="restricted"
+            data-contoh="Kalau ada serangan prompt injection, itu diuji di fase berapa?"
+            title="Hanya admin yang bisa melihat isinya"
+          >Uji prompt injection</button>
+          <button
+            type="button"
+            class="contoh-chip"
+            data-tier="restricted"
+            data-contoh="Mengapa disk harus dienkripsi?"
+            title="Hanya admin yang bisa melihat isinya"
+          >Enkripsi disk</button>
+          <button
+            type="button"
+            class="contoh-chip"
+            data-tier="restricted"
+            data-contoh="Apakah agent boleh mengirim email sendiri tanpa izin?"
+            title="Hanya admin yang bisa melihat isinya"
+          >Agent kirim email</button>
+          <button
+            type="button"
+            class="contoh-chip"
+            data-tier="public"
+            data-contoh="Apa itu selang Trilliun?"
+            title="Dijawab untuk semua peran"
+          >Selang Trilliun</button>
+          <button
+            type="button"
+            class="contoh-chip"
+            data-tier="public"
+            data-contoh="Apa yang harus dibawa saat survei toko baru?"
+            title="Dijawab untuk semua peran"
+          >Survei toko baru</button>
+          <button
+            type="button"
+            class="contoh-chip"
+            data-tier="public"
+            data-contoh="Berapa harga kawat bendrat per roll?"
+            title="Tidak ada di dokumen, jadi ditolak untuk semua peran"
+          >Harga kawat (tidak ada)</button>
         </div>
       </section>
 
@@ -277,8 +345,8 @@
         try {
           const token = await login(nama);
           const h = await tanya(token, pertanyaan);
-          // Confidence score dari server
-          const conf = Math.round((h.confidence_score || 0) * 100);
+          // Skor retrieval dari server (bukan probabilitas model)
+          const conf = Math.round((h.confidence_score ?? h.skor_teratas ?? 0) * 100);
           if (h.ditolak || !h.sitasi || h.sitasi.length === 0) {
             setPill(k.pill, "ditolak", "tolak");
             k.isi.textContent = h.jawaban;
@@ -288,8 +356,8 @@
               alasan.textContent = "Alasan: " + h.alasan;
               k.sitasi.after(alasan);
             }
-            // Tampilkan confidence saat ditolak
-            k.meta.innerHTML = ["confidence " + conf + "%", h.latency_ms + " ms"]
+            // Tampilkan skor saat ditolak
+            k.meta.innerHTML = ["skor " + conf + "%", h.latency_ms + " ms"]
               .map((x) => "<span>" + x + "</span>").join("");
           } else {
             setPill(k.pill, "dijawab", "ok");
@@ -301,13 +369,15 @@
               chip.textContent = s.sumber + (s.bagian ? " · " + s.bagian : "");
               k.sitasi.appendChild(chip);
             }
-            // Tampilkan confidence saat jawab
-            k.meta.innerHTML = ["confidence " + conf + "%", "tier " + h.user_tier, h.latency_ms + " ms"]
+            // Tampilkan skor saat jawab
+            k.meta.innerHTML = ["skor " + conf + "%", "tier " + h.user_tier, h.latency_ms + " ms"]
               .map((x) => "<span>" + x + "</span>").join("");
           }
+          return h;
         } catch (e) {
           setPill(k.pill, "galat", "err");
           k.isi.textContent = String(e.message || e);
+          return null;
         }
       }
 
@@ -319,7 +389,9 @@
           nama: nama,
           pertanyaan: pertanyaan,
           jawaban: hasil.jawaban,
-          confidence: hasil.confidence_score,
+          confidence: Math.round(
+            (hasil.confidence_score ?? hasil.skor_teratas ?? 0) * 100
+          ),
           tier: hasil.user_tier,
         });
         // Simpan maksimal 10 entri
@@ -328,23 +400,21 @@
       }
 
       async function bandingkan() {
+        if (tombol.disabled) return;
         const pertanyaan = input.value.trim();
         if (!pertanyaan) return;
         tombol.disabled = true;
         status.textContent = "mengirim…";
         const mulai = performance.now();
-        await Promise.all([isiKartu("publik", pertanyaan), isiKartu("admin", pertanyaan)]);
+        const [hasilPublik, hasilAdmin] = await Promise.all([
+          isiKartu("publik", pertanyaan),
+          isiKartu("admin", pertanyaan),
+        ]);
         status.textContent = "selesai · " + Math.round(performance.now() - mulai) + " ms";
         tombol.disabled = false;
 
-        // Simpan riwayat setelah selesai
-        const h = await (await fetch("/ask", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ pertanyaan, k: 4 }),
-        })).json().catch(() => ({}));
-        // Ambil token admin dari sesi (jika ada) - simpan riwayat publik saja untuk sekarang
-        simpanRiwayat("publik", pertanyaan, h);
+        simpanRiwayat("publik", pertanyaan, hasilPublik || {});
+        simpanRiwayat("admin", pertanyaan, hasilAdmin || {});
       }
 
       // Export hasil ke JSON
@@ -374,7 +444,7 @@
           div.innerHTML = `
             <strong>[${entry.nama}] ${entry.waktu}</strong><br>
             <span style="color: #5a6675; font-size: 11px;">${entry.pertanyaan}</span><br>
-            <span style="color: #157347;">confidence: ${entry.confidence}% | tier: ${entry.tier}</span>
+            <span style="color: #157347;">skor: ${entry.confidence ?? 0}% | tier: ${entry.tier}</span>
           `;
           list.appendChild(div);
         });
@@ -392,6 +462,21 @@
       });
 
       document.getElementById("btn-history").addEventListener("click", tampilkanHistory);
+
+      document.getElementById("contoh").addEventListener("click", (e) => {
+        const chip = e.target.closest(".contoh-chip");
+        if (!chip) return;
+        input.value = chip.dataset.contoh;
+        bandingkan();
+      });
+
+      tombol.addEventListener("click", bandingkan);
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          bandingkan();
+        }
+      });
 
       if (otomatis) {
         bandingkan();
