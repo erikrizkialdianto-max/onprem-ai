@@ -3,6 +3,25 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan
 [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.5.1] - 2026-12-09
+
+### Diperbaiki
+
+- Gerbang answerability durasi menolak jawaban yang benar secara kualitatif,
+  mis. "Data lokal di browser bertahan sampai cache dibersihkan." untuk
+  pertanyaan "Berapa lama data lokal di browser bertahan?". Penanda batas waktu
+  (`sampai`, `hingga`, `selama`, `sejak`) kini diterima bila kalimatnya
+  menyebut subjek yang ditanyakan. Ini mengembalikan set uji bersih ke 11/12
+  (2/2 jebakan ditolak) dan set dev ke 7/7 (6/6 ditolak).
+- Menghapus kode mati (`_DURASI_NAMA`, `_POLA_DURASI_PERTANYAAN`,
+  `_ekstrak_tipe_durasi`) yang tidak lagi dipakai setelah penyederhanaan.
+- Menambah `tests/test_answerability.py` (6 uji) agar perilaku durasi,
+  termasuk batasnya, tidak berubah diam-diam.
+
+Batas yang tetap berlaku: pertanyaan "Berapa lama garansi produk?" masih bisa
+lolos bila konteks memuat angka durasi lain. Ini sengaja **tidak** ditutup
+setelah set held-out dijalankan, agar angka held-out tetap bermakna.
+
 ## [0.5.0] - 2026-12-09
 
 ### Ditambahkan

@@ -16,7 +16,7 @@ pengguna.
 
 | | |
 |---|---|
-| Versi | 0.5.0 |
+| Versi | 0.5.1 |
 | Python | 3.12+ (diuji di 3.14.7, Windows) |
 | Database | PostgreSQL 15+ |
 | Lisensi | MIT |

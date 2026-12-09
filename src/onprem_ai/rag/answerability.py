@@ -141,59 +141,53 @@ def _ada_persen(teks: str) -> bool:
     return bool(_POLA_PERSEN.search(teks))
 
 
-_DURASI_NAMA = (
-    r"(?:detik|menit|jam|hari|minggu|bulan|tahun)",
-    r"(?:hari|minggu|bulan|tahun)\s+ke-\d+",
-    r"(?:satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)\s+(?:detik|menit|jam|hari|minggu|bulan|tahun)",
-)
-
-# Pola durasi di pertanyaan: ekstrak tipe durasi yang diharapkan
-_POLA_DURASI_PERTANYAAN = re.compile(
-    r"\bberapa\s+(?:detik|menit|jam|hari|minggu|bulan|tahun)\b", re.I
-)
+# Batas waktu tanpa angka: "bertahan sampai cache dibersihkan".
+_POLA_DURASI_KUALITATIF = re.compile(r"\b(?:sampai|hingga|selama|sejak)\b", re.I)
 
 
-def _ekstrak_tipe_durasi(pertanyaan: str) -> str | None:
-    """Ekstrak tipe durasi yang ditanya (menit, jam, hari, dll), atau None."""
-    q = " ".join((pertanyaan or "").lower().split())
-    if not q:
-        return None
-    if re.search(r"\bberapa\s+menit\b", q):
-        return "menit"
-    if re.search(r"\bberapa\s+jam\b", q):
-        return "jam"
-    if re.search(r"\bberapa\s+hari\b", q):
-        return "hari"
-    if re.search(r"\bberapa\s+minggu\b", q):
-        return "minggu"
-    if re.search(r"\bberapa\s+bulan\b", q):
-        return "bulan"
-    if re.search(r"\bberapa\s+tahun\b", q):
-        return "tahun"
-    return None
+def _subjek_durasi(pertanyaan: str) -> str | None:
+    """Kata benda yang ditanyakan setelah 'berapa lama'.
 
-
-def _ada_durasi(teks: str, tipe_dipertanyaan: str | None = None) -> bool:
-    """Cek apakah teks berisi durasi yang relevan.
-
-    Jika tipe_dipertanyaan disediakan, hanya akan mengembalikan True
-    jika durasi yang ditemukan cocok dengan tipe yang ditanya.
+    'Berapa lama data lokal ...'   -> 'data'
+    'Berapa lama garansi produk?'  -> 'garansi'
     """
-    if tipe_dipertanyaan is None:
-        return bool(_POLA_DURASI.search(teks))
+    q = " ".join((pertanyaan or "").lower().split())
+    cocok = re.search(r"\bberapa\s+lama\s+([a-z][a-z0-9_-]*)", q)
+    if not cocok:
+        return None
+    kata = cocok.group(1)
+    if kata.endswith("nya") and len(kata) > 5:
+        return kata[:-3]
+    return kata
 
-    # Mapping tipe soal ke polak yang harus dicari di konteks
-    _COCOK_PADA = {
-        "menit": _POLA_DURASI,
-        "jam": _POLA_DURASI,
-        "hari": _POLA_DURASI,
-        "minggu": _POLA_DURASI,
-        "bulan": _POLA_DURASI,
-        "tahun": _POLA_DURASI,
-    }
 
-    pola = _COCOK_PADA.get(tipe_dipertanyaan, _POLA_DURASI)
-    return bool(pola.search(teks))
+def _sebut_subjek(kalimat: str, subjek: str) -> bool:
+    return re.search(rf"\b{re.escape(subjek)}", kalimat.lower()) is not None
+
+
+def _ada_durasi(teks: str, pertanyaan: str | None = None) -> bool:
+    """Cek apakah konteks memuat bukti durasi untuk pertanyaan.
+
+    Dua bentuk bukti yang diterima:
+
+    1. Durasi berangka ('90 hari'). Ini perilaku lama; batasnya jujur
+       didokumentasikan: angka durasi lain di konteks bisa ikut lolos.
+    2. Untuk 'berapa lama ...' tanpa angka, penanda batas waktu
+       ('sampai', 'hingga', 'selama', 'sejak') asalkan kalimat itu menyebut
+       subjek yang ditanyakan. Tanpa syarat subjek, kalimat lain yang hanya
+       kebetulan memuat 'sampai' bisa dianggap menjawab.
+    """
+    if _POLA_DURASI.search(teks):
+        return True
+
+    subjek = _subjek_durasi(pertanyaan) if pertanyaan else None
+    if not subjek:
+        return False
+
+    for kalimat in re.split(r"(?<=[.!?])\s+|\n+", teks):
+        if _sebut_subjek(kalimat, subjek) and _POLA_DURASI_KUALITATIF.search(kalimat):
+            return True
+    return False
 
 
 def _ada_orang(teks: str) -> bool:
@@ -220,7 +214,7 @@ _CEK = {
 _PESAN = {
     UANG: "konteks tidak memuat angka uang (rupiah/juta/miliar)",
     PERSEN: "konteks tidak memuat angka persentase",
-    DURASI: "konteks tidak memuat satuan waktu berangka",
+    DURASI: "konteks tidak memuat bukti durasi (angka atau batas waktu)",
     ORANG: "konteks tidak memuat nama orang",
 }
 
@@ -231,12 +225,9 @@ def periksa(pertanyaan: str, konteks: list[str]) -> str | None:
     if tipe is None:
         return None
     teks = "\n".join(k or "" for k in konteks)
-    tipe_durasi_dipertanyaan = _ekstrak_tipe_durasi(pertanyaan)
-    if tipe == DURASI and tipe_durasi_dipertanyaan:
-        # Untuk soal durasi: cek apakah durasi yang sesuai dengan tanya ada di konteks
-        if not _ada_durasi(teks, tipe_durasi_dipertanyaan):
+    if tipe == DURASI:
+        if not _ada_durasi(teks, pertanyaan):
             return _PESAN[DURASI]
-        # Durasinya ada dan sesuai - lanjut (tidak dikembalikan None)
         return None
     if _CEK[tipe](teks):
         return None
