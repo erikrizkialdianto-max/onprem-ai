@@ -162,3 +162,17 @@ CREATE TABLE IF NOT EXISTS approval_event (
 
 CREATE INDEX IF NOT EXISTS idx_approval_event_action
     ON approval_event (action_id);
+
+-- --- Pembatasan percobaan login ---------------------------------------------
+-- Disimpan di database, bukan di memori proses: hitungan bertahan setelah
+-- restart dan berlaku lintas worker. Hanya kegagalan yang dicatat; login
+-- sukses menghapus riwayat IP tersebut.
+
+CREATE TABLE IF NOT EXISTS login_failure (
+    id   BIGSERIAL PRIMARY KEY,
+    ip   TEXT NOT NULL,
+    ts   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_login_failure_ip_ts
+    ON login_failure (ip, ts);

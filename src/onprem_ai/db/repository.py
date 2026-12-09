@@ -158,6 +158,40 @@ def cabut_semua_sesi(user_id):
         ).rowcount
 
 
+# --- Pembatasan percobaan login -------------------------------------------
+# Disimpan di database supaya bertahan setelah restart dan berlaku lintas
+# worker. Jendela waktu dihitung ulang setiap kali dibaca, bukan disimpan.
+
+
+def catat_gagal_login(ip, *, simpan_detik=3600):
+    """Catat satu kegagalan login, sekaligus buang riwayat yang sudah basi."""
+    with koneksi() as conn:
+        conn.execute(
+            "DELETE FROM login_failure WHERE ts < now() - make_interval(secs => %s)",
+            (simpan_detik,),
+        )
+        conn.execute("INSERT INTO login_failure (ip) VALUES (%s)", (ip,))
+
+
+def jumlah_gagal_login(ip, jendela_detik=60):
+    with koneksi() as conn:
+        baris = conn.execute(
+            """
+            SELECT count(*) AS n
+            FROM login_failure
+            WHERE ip = %s AND ts > now() - make_interval(secs => %s)
+            """,
+            (ip, jendela_detik),
+        ).fetchone()
+    return baris["n"]
+
+
+def hapus_gagal_login(ip):
+    """Login sukses: kuota IP kembali penuh."""
+    with koneksi() as conn:
+        return conn.execute("DELETE FROM login_failure WHERE ip = %s", (ip,)).rowcount
+
+
 # --- Audit -----------------------------------------------------------------
 
 

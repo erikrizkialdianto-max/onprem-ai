@@ -26,7 +26,7 @@ Publik.
 {
   "ok": true,
   "layanan": "onprem-ai",
-  "versi": "0.4.1",
+  "versi": "0.7.0",
   "db": true,
   "qdrant": "lokal",
   "qdrant_siap": true,
@@ -153,6 +153,37 @@ Respons ditolak:
 
 Bila tidak ada bukti yang cukup, `outcome` = `not_found` dan jawaban meminta
 pertanyaan diperjelas — bukan dikarang.
+
+---
+
+## POST /ask/stream
+
+Sama seperti `/ask` dengan `mode: "llm"`, tetapi respons berupa
+`text/event-stream`. Hanya untuk `mode: "llm"`; mode lain → 400.
+
+```json
+{ "pertanyaan": "Apa saja kategori catatan kunjungan?", "mode": "llm", "k": 4 }
+```
+
+Urutan event:
+
+```text
+event: meta
+data: {"mode":"llm","user_tier":"restricted","sitasi":[…],"skor_teratas":0.464}
+
+event: delta
+data: {"teks":"Kategori catatan kunjungan adalah: "}
+
+event: selesai
+data: {"jawaban":"…","ditolak":false,"token":{"prompt":439,"output":100}}
+```
+
+- `delta` sudah disensor dengan penahan 64 karakter.
+- Penolakan datang sebagai satu `selesai` dengan `ditolak: true` dan `alasan`;
+  tidak ada `delta`.
+- Kegagalan infrastruktur dikirim sebagai `event: galat`.
+
+Angka TTFT terukur dan batasannya: [STREAMING.md](STREAMING.md).
 
 ---
 

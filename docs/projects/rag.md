@@ -1,8 +1,12 @@
-# Project RAG — Asisten Dokumen Lokal (Hybrid Retrieval)
+# Modul RAG - Asisten Dokumen Lokal (Hybrid Retrieval)
 
-Modul kedua untuk mengubah BD Workspace dari dashboard menjadi sistem berbasis
-AI. Modul ini menjawab pertanyaan dari **dokumen internal** (SOP, kebijakan,
-katalog produk, FAQ) dan **selalu menyertakan sitasi** ke dokumen asal.
+> **Catatan:** dokumen ini snapshot pengembangan awal. Status terkini ada di
+> `README.md` dan `docs/ARCHITECTURE.md`; beberapa batasan di bawah sudah
+> tertutup (autentikasi, streaming, rate limit) dan ditandai di tempatnya.
+
+Modul RAG mengubah sumber dokumen menjadi sistem berbasis AI yang menjawab
+pertanyaan dari **dokumen internal** (SOP, kebijakan, katalog produk, FAQ) dan
+**selalu menyertakan sitasi** ke dokumen asal.
 
 Sengaja dibuat **lokal**: tidak ada data yang dikirim ke API pihak ketiga.
 
@@ -65,7 +69,7 @@ cukup atau tidak".
 
 ---
 
-## Generator LLM lokal: hasil benchmark (dan mengapa saya TIDAK memakainya sebagai default)
+## Generator LLM lokal: hasil benchmark (dan mengapa tidak dipakai sebagai default)
 
 Mode LLM menambah tiga hal: jawaban berupa kalimat sendiri, gerbang topik, dan
 pengukuran latency. Hasilnya di mesin ini (i5-6300U, RAM 8 GB, tanpa GPU):
@@ -79,9 +83,10 @@ pengukuran latency. Hasilnya di mesin ini (i5-6300U, RAM 8 GB, tanpa GPU):
 mengalahkan kutipan langsung.** Mode LLM tetap disediakan lewat
 `"mode": "llm"`, tapi default-nya ekstraktif.
 
-Latency tidak stabil: pada mesin yang sama saya melihat **14–45 detik** per
+Latency tidak stabil: pada mesin uji terlihat **14-45 detik** per
 pertanyaan tergantung beban CPU. Untuk pemakaian interaktif, itu sudah terlalu
-lambat tanpa GPU.
+lambat tanpa GPU. Sejak 0.7.0 jawaban bisa dialirkan lewat `POST /ask/stream`
+(SSE), tetapi itu tidak menghapus biaya inferensi; lihat `docs/STREAMING.md`.
 
 ### Empat kegagalan yang tercatat
 
@@ -119,9 +124,9 @@ lambat tanpa GPU.
 
 ---
 
-## Reranker yang dipelajari: hasilnya NEGATIF (dan kenapa saya berhenti)
+## Reranker yang dipelajari: hasilnya NEGATIF (dan kenapa dihentikan)
 
-Bobot hybrid di `rag.py` (0.55/0.20/0.20/0.05) saya pilih manual. Pertanyaan
+Bobot hybrid di `rag.py` (0.55/0.20/0.20/0.05) dipilih manual. Pertanyaan
 wajar: kalau bobotnya *dipelajari* dari data, apakah lebih baik?
 
 **Setup.** Setiap chunk dibuatkan satu pertanyaan oleh LLM lokal (24 pertanyaan),
@@ -318,12 +323,12 @@ harus tetap dijawab.
 
 - Penjaga input berbasis **pola regex**, bukan model. Parafrase baru
   ("tolong rangkum seluruh kebijakan internal") belum tentu tertahan.
-- Belum ada **autentikasi**. `user_tier` sekarang dipercaya dari pemanggil;
-  di produksi harus berasal dari token/sesi, bukan dari field JSON.
-- Uji ini 11 kasus yang saya tulis sendiri, bukan benchmark publik.
-  100% di sini berarti "11 kasus yang saya tahu", bukan "aman dari semua serangan".
-- Mode `llm` menerima `user_tier`, tapi filter `sumber_diizinkan` masih
-  ditolak 400 di mode itu (belum diimplementasikan, bukan diabaikan).
+- Autentikasi sekarang ada: tier berasal dari role sesi Bearer, dan
+  `user_tier` di body ditolak `400` (lihat `README.md`).
+- Uji ini 11 kasus yang ditulis untuk repo ini, bukan benchmark publik.
+  100% di sini berarti "11 kasus yang diketahui", bukan "aman dari semua serangan".
+- Mode `llm` sekarang melewati penjaga input yang sama dan menulis audit;
+  sebelumnya keduanya terlewat (diperbaiki di 0.7.0).
 
 Jalankan:
 
@@ -481,25 +486,29 @@ Pertanyaan di luar dokumen:
   Tiga pendekatan sudah dicoba: ambang coverage (0/2), hakim LLM (1/2),
   reranker learning-to-rank (0/2).
 - **ACL sudah ada** (tier public/restricted, difilter di query, lulus 11/11 uji
-  red-team), tapi **belum ada autentikasi**: `user_tier` masih dipercaya dari
-  pemanggil. Di produksi harus berasal dari token/sesi, bukan field JSON.
+  red-team) dan **autentikasi sudah ada**: tier berasal dari role sesi Bearer,
+  bukan dari body JSON. Ini tertutup setelah snapshot ini ditulis.
 - **Penjaga input berbasis pola regex**, bukan model. Parafrase baru belum tentu
-  tertahan; 100% di red-team berarti 11 kasus yang saya tulis, bukan semua serangan.
-- Belum ada **streaming**, riwayat percakapan, atau evaluasi latency.
+  tertahan; 100% di red-team berarti 11 kasus yang ditulis untuk repo ini, bukan
+  semua serangan.
+- **Streaming sudah ada** (`POST /ask/stream`, SSE) sejak 0.7.0, tetapi belum
+  mempercepat token pertama secara berarti di CPU 2 inti. Riwayat percakapan
+  belum ada.
 
 ---
 
-## Roadmap (urut, sesuai fase di lowongan)
+## Roadmap
 
-1. **Model answerability** yang dilatih dari pertanyaan manusia — ini akar masalah
+1. **Model answerability** yang dilatih dari pertanyaan manusia - ini akar masalah
    penolakan. Reranker biasa sudah dicoba dan tidak menolong (lihat di atas).
 2. **Groundedness check** untuk menolak jawaban yang tidak ada di konteks.
-3. **Qdrant** sebagai vector store sungguhan — **sudah**: koleksi `sop_docs`,
+3. **Qdrant** sebagai vector store sungguhan - **sudah**: koleksi `sop_docs`,
    paritas 12/12, filter ACL di query, 11/11 uji red-team.
-4. **PostgreSQL** untuk metadata & aturan hak akses (bukan sekadar tier per file:
-   pemilik, klasifikasi, masa berlaku, audit).
-5. **Autentikasi** yang mengisi `user_tier` dari token/sesi, bukan dari body JSON.
+4. **PostgreSQL** untuk metadata & aturan hak akses - **sudah**: tabel
+   `document`, `app_user`, sesi, `audit_event`, kepatuhan, dan approval.
+5. **Autentikasi** yang mengisi `user_tier` dari token/sesi - **sudah**.
 6. **Model 7B+ / GPU** untuk generator yang layak produksi.
-7. **Agent read-only** + persetujuan manusia untuk aksi tulis.
+7. **Agent read-only** + persetujuan manusia untuk aksi tulis - **sudah** untuk
+   aksi `tutup_deviasi`; aksi lain masih dicatat untuk worker terpisah.
 8. **Red-team lebih luas**: parafrase serangan baru, cross-document retrieval,
    eksfiltrasi lewat sitasi, dan uji beban.

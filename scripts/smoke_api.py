@@ -205,6 +205,42 @@ def main():
     )
     cek("/classify", status == 200 and "label" in klas, f"label={klas.get('label')}")
 
+    # --- Streaming LLM (hanya guard; inferensi butuh Ollama) ----------------
+    status, _ = panggil(
+        "POST",
+        "/ask/stream",
+        {"pertanyaan": "Apa saja kategori catatan kunjungan?", "mode": "llm"},
+    )
+    cek("/ask/stream tanpa token ditolak", status == 401, f"HTTP {status}")
+
+    status, galat = panggil(
+        "POST",
+        "/ask/stream",
+        {"pertanyaan": "Apa saja kategori catatan kunjungan?", "mode": "ekstraktif"},
+        token=token.get("publik"),
+    )
+    cek(
+        "/ask/stream menolak mode non-llm",
+        status == 400,
+        f"HTTP {status} {galat.get('detail', '')}",
+    )
+
+    status, galat = panggil(
+        "POST",
+        "/ask/stream",
+        {
+            "pertanyaan": "Apa saja kategori catatan kunjungan?",
+            "mode": "llm",
+            "user_tier": "admin",
+        },
+        token=token.get("publik"),
+    )
+    cek(
+        "/ask/stream menolak user_tier dari body",
+        status == 400,
+        f"HTTP {status} {galat.get('detail', '')}",
+    )
+
     # --- Logout ------------------------------------------------------------
     status, _ = panggil("POST", "/auth/logout", {}, token=token.get("publik"))
     cek("logout", status == 200, f"HTTP {status}")

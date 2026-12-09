@@ -18,7 +18,7 @@ import time
 import urllib.error
 import urllib.request
 
-from onprem_ai import settings
+from onprem_ai import audit, settings
 from onprem_ai.rag import acl
 from onprem_ai.rag.retrieval import _tidak_ditemukan, retrieve
 
@@ -53,11 +53,11 @@ PERTANYAAN: {pertanyaan}
 JAWABAN:"""
 
 
-def _panggil_ollama(prompt, timeout=300, num_predict=200, skema=None):
+def _muatan(prompt, num_predict, skema=None, stream=False):
     muatan = {
         "model": MODEL,
         "prompt": prompt,
-        "stream": False,
+        "stream": stream,
         "options": {
             "temperature": 0,
             "num_predict": num_predict,
@@ -67,10 +67,13 @@ def _panggil_ollama(prompt, timeout=300, num_predict=200, skema=None):
     }
     if skema is not None:
         muatan["format"] = skema
-    body = json.dumps(muatan).encode("utf-8")
+    return json.dumps(muatan).encode("utf-8")
+
+
+def _panggil_ollama(prompt, timeout=300, num_predict=200, skema=None):
     req = urllib.request.Request(
         f"{OLLAMA_URL}/api/generate",
-        data=body,
+        data=_muatan(prompt, num_predict, skema),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
@@ -79,6 +82,42 @@ def _panggil_ollama(prompt, timeout=300, num_predict=200, skema=None):
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.URLError as e:
         raise SystemExit(f"Tidak bisa menghubungi Ollama di {OLLAMA_URL}: {e}") from e
+
+
+def _alir_ollama(prompt, timeout=300, num_predict=160):
+    """Hasilkan potongan teks dari Ollama (`stream: true`).
+
+    Dibaca dengan `read1`, bukan iterasi baris. Iterasi baris pada
+    `HTTPResponse` menunggu buffer penuh, sehingga token pertama baru sampai
+    setelah jawaban selesai; `read1` mengembalikan apa pun yang sudah tiba.
+    """
+    req = urllib.request.Request(
+        f"{OLLAMA_URL}/api/generate",
+        data=_muatan(prompt, num_predict, stream=True),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            sisa = b""
+            while True:
+                potong = resp.read1(8192)
+                if not potong:
+                    break
+                sisa += potong
+                while b"\n" in sisa:
+                    baris, sisa = sisa.split(b"\n", 1)
+                    if not baris.strip():
+                        continue
+                    try:
+                        data = json.loads(baris)
+                    except json.JSONDecodeError:
+                        continue
+                    yield data
+                    if data.get("done"):
+                        return
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"Tidak bisa menghubungi Ollama di {OLLAMA_URL}: {e}") from e
 
 
 def _layak(pertanyaan, konteks):
@@ -129,38 +168,17 @@ def _rapikan(teks, maks_kalimat=3):
     return " ".join(kalimat)
 
 
-def _tolak(mulai):
-    keluaran = _tidak_ditemukan()
+def _tolak(mulai, alasan=None):
+    keluaran = _tidak_ditemukan(alasan)
+    if alasan:
+        keluaran["jawaban"] = acl.PESAN_TOLAK
     keluaran["mode"] = "llm"
+    keluaran["ditolak"] = True
     keluaran["detik"] = round(time.perf_counter() - mulai, 1)
     return keluaran
 
 
-def jawab_llm(pertanyaan, k=MAKS_KONTEKS, user_tier=None):
-    """Retrieval + cek kelayakan + jawaban LLM + sitasi dari metadata.
-
-    user_tier="public" membatasi konteks ke dokumen publik SEBELUM model
-    dipanggil, jadi dokumen restricted tidak pernah menjadi bagian prompt.
-    """
-    mulai = time.perf_counter()
-    hasil = retrieve(pertanyaan, k, user_tier)
-
-    if not hasil or hasil[0]["skor"] < SKOR_MIN:
-        return _tolak(mulai)
-
-    konteks = _susun_konteks(hasil)
-
-    if not _layak(pertanyaan, konteks):
-        return _tolak(mulai)
-
-    data = _panggil_ollama(
-        PROMPT_JAWAB.format(konteks=konteks, pertanyaan=pertanyaan),
-        num_predict=160,
-    )
-    teks = _rapikan(data.get("response") or "")
-    if not teks:
-        return _tolak(mulai)
-
+def _susun_sitasi(hasil):
     sitasi, terlihat = [], set()
     for h in hasil:
         if h["skor"] < SKOR_MIN:
@@ -180,17 +198,204 @@ def jawab_llm(pertanyaan, k=MAKS_KONTEKS, user_tier=None):
         )
         if len(sitasi) >= MAKS_SITASI:
             break
+    return sitasi
+
+
+def _catat_audit(pertanyaan, pengguna, channel, outcome, reason, sitasi, skor, mulai):
+    audit.catat(
+        question=pertanyaan,
+        outcome=outcome,
+        user_email=(pengguna or {}).get("email"),
+        role=(pengguna or {}).get("role"),
+        reason=reason,
+        sources=[s["sumber"] for s in sitasi or []],
+        top_score=skor or None,
+        latency_ms=int((time.perf_counter() - mulai) * 1000),
+        channel=channel,
+    )
+
+
+def _periksa_topik(pertanyaan, k, tier):
+    """Retrieval + cek topik. Kembalikan (hasil, keluaran_penolakan|None)."""
+    hasil = retrieve(pertanyaan, k, tier)
+    if not hasil or hasil[0]["skor"] < SKOR_MIN:
+        return hasil, "skor di bawah ambang"
+    if not _layak(pertanyaan, _susun_konteks(hasil)):
+        return hasil, "topik tidak didukung konteks"
+    return hasil, None
+
+
+def jawab_llm(
+    pertanyaan, k=MAKS_KONTEKS, user_tier=None, *, pengguna=None, channel="api"
+):
+    """Retrieval + cek kelayakan + jawaban LLM + sitasi dari metadata.
+
+    user_tier="public" membatasi konteks ke dokumen publik SEBELUM model
+    dipanggil, jadi dokumen restricted tidak pernah menjadi bagian prompt.
+    """
+    mulai = time.perf_counter()
+    tier = acl.validasi_tier(user_tier or acl.PUBLIC)
+    pertanyaan = (pertanyaan or "").strip()
+
+    alasan = acl.periksa_input(pertanyaan)
+    if alasan:
+        _catat_audit(pertanyaan, pengguna, channel, "blocked", alasan, [], 0, mulai)
+        return _tolak(mulai, alasan)
+
+    try:
+        hasil, alasan = _periksa_topik(pertanyaan, k, tier)
+    except RuntimeError as exc:
+        _catat_audit(pertanyaan, pengguna, channel, "error", str(exc), [], 0, mulai)
+        raise
+
+    if alasan:
+        _catat_audit(pertanyaan, pengguna, channel, "not_found", alasan, [], 0, mulai)
+        return _tolak(mulai)
+
+    data = _panggil_ollama(
+        PROMPT_JAWAB.format(konteks=_susun_konteks(hasil), pertanyaan=pertanyaan),
+        num_predict=160,
+    )
+    teks, disensor = acl.redaksi(_rapikan(data.get("response") or ""))
+    if not teks:
+        _catat_audit(
+            pertanyaan, pengguna, channel, "not_found", "model kosong", [], 0, mulai
+        )
+        return _tolak(mulai)
+
+    sitasi = _susun_sitasi(hasil)
+    skor = round(hasil[0]["skor"], 3)
+    _catat_audit(pertanyaan, pengguna, channel, "answered", None, sitasi, skor, mulai)
 
     return {
         "ok": True,
         "mode": "llm",
+        "ditolak": False,
         "jawaban": teks,
+        "diredaksi": disensor,
         "sitasi": sitasi,
-        "skor_teratas": round(hasil[0]["skor"], 3),
+        "skor_teratas": skor,
         "detik": round(time.perf_counter() - mulai, 1),
         "token": {
             "prompt": data.get("prompt_eval_count") or 0,
             "output": data.get("eval_count") or 0,
+        },
+    }
+
+
+# Karakter yang ditahan sebelum dikirim, supaya pola rahasia yang terbelah
+# antar-token masih bisa disensor utuh. Batas jujur: pola lebih panjang dari
+# ini bisa lolos; lihat docs/STREAMING.md.
+SISA_REDAKSI = 64
+
+
+def alirkan_llm(
+    pertanyaan,
+    k=MAKS_KONTEKS,
+    user_tier=None,
+    *,
+    pengguna=None,
+    channel="api-stream",
+):
+    """Generator event untuk SSE: meta -> delta* -> selesai.
+
+    Teks dikirim bertahap supaya time-to-first-token terasa cepat. Penyaringan
+    tier tetap terjadi sebelum model dipanggil, jadi dokumen terlarang tidak
+    pernah masuk prompt maupun jawaban.
+    """
+    mulai = time.perf_counter()
+    tier = acl.validasi_tier(user_tier or acl.PUBLIC)
+    pertanyaan = (pertanyaan or "").strip()
+
+    alasan = acl.periksa_input(pertanyaan)
+    if alasan:
+        _catat_audit(pertanyaan, pengguna, channel, "blocked", alasan, [], 0, mulai)
+        yield {"event": "selesai", "data": _tolak(mulai, alasan)}
+        return
+
+    try:
+        hasil, alasan = _periksa_topik(pertanyaan, k, tier)
+    except RuntimeError as exc:
+        _catat_audit(pertanyaan, pengguna, channel, "error", str(exc), [], 0, mulai)
+        yield {"event": "galat", "data": {"pesan": str(exc)}}
+        return
+
+    if alasan:
+        _catat_audit(pertanyaan, pengguna, channel, "not_found", alasan, [], 0, mulai)
+        yield {"event": "selesai", "data": _tolak(mulai)}
+        return
+
+    sitasi = _susun_sitasi(hasil)
+    skor = round(hasil[0]["skor"], 3)
+    yield {
+        "event": "meta",
+        "data": {
+            "mode": "llm",
+            "user_tier": tier,
+            "sitasi": sitasi,
+            "skor_teratas": skor,
+        },
+    }
+
+    buffer, utuh = "", []
+    token = {"prompt": 0, "output": 0}
+    try:
+        for data in _alir_ollama(
+            PROMPT_JAWAB.format(konteks=_susun_konteks(hasil), pertanyaan=pertanyaan),
+            num_predict=160,
+        ):
+            potong = data.get("response") or ""
+            if potong:
+                utuh.append(potong)
+                buffer += potong
+                if len(buffer) > SISA_REDAKSI:
+                    aman, _ = acl.redaksi(buffer[:-SISA_REDAKSI])
+                    buffer = buffer[-SISA_REDAKSI:]
+                    if aman:
+                        yield {"event": "delta", "data": {"teks": aman}}
+            if data.get("done"):
+                token["prompt"] = data.get("prompt_eval_count") or 0
+                token["output"] = data.get("eval_count") or 0
+    except RuntimeError as exc:
+        _catat_audit(
+            pertanyaan, pengguna, channel, "error", str(exc), sitasi, skor, mulai
+        )
+        yield {"event": "galat", "data": {"pesan": str(exc)}}
+        return
+
+    if buffer:
+        aman, _ = acl.redaksi(buffer)
+        if aman:
+            yield {"event": "delta", "data": {"teks": aman}}
+
+    teks, disensor = acl.redaksi(_rapikan("".join(utuh)))
+    if not teks:
+        _catat_audit(
+            pertanyaan,
+            pengguna,
+            channel,
+            "not_found",
+            "model kosong",
+            sitasi,
+            skor,
+            mulai,
+        )
+        yield {"event": "selesai", "data": _tolak(mulai)}
+        return
+
+    _catat_audit(pertanyaan, pengguna, channel, "answered", None, sitasi, skor, mulai)
+    yield {
+        "event": "selesai",
+        "data": {
+            "ok": True,
+            "mode": "llm",
+            "ditolak": False,
+            "jawaban": teks,
+            "diredaksi": disensor,
+            "sitasi": sitasi,
+            "skor_teratas": skor,
+            "detik": round(time.perf_counter() - mulai, 1),
+            "token": token,
         },
     }
 

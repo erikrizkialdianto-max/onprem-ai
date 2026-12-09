@@ -3,7 +3,7 @@ Reranker (learning-to-rank) tanpa PyTorch.
 
 Baseline hybrid di rag.py menjumlahkan empat sinyal dengan bobot TETAP:
     0.55*embedding + 0.20*TF-IDF + 0.20*coverage + 0.05*judul
-Bobot itu saya pilih manual. Di sini bobotnya *dipelajari* dari data:
+Bobot itu dipilih manual. Di sini bobotnya *dipelajari* dari data:
 LogisticRegression pada fitur pasangan (pertanyaan, chunk).
 
 Dua kegunaan:

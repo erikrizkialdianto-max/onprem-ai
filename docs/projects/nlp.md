@@ -1,7 +1,9 @@
-# Project NLP — Auto-tag Catatan Kunjungan BD
+# Modul NLP - Auto-tag Catatan Kunjungan
 
-Modul pertama untuk mengubah proyek **BD Workspace** dari sekadar dashboard
-menjadi sistem berbasis AI.
+> **Catatan:** dokumen ini snapshot pengembangan awal. Status terkini ada di
+> `README.md`.
+
+Modul NLP menambahkan lapisan klasifikasi otomatis ke data kunjungan sales.
 
 Tujuan: setiap catatan kunjungan sales otomatis diberi label, sehingga manajer
 tidak perlu membaca ratusan catatan satu per satu.
@@ -43,10 +45,10 @@ Pemilik tidak minat dan menolak ditemui         -> tidak_minat(80%)
 ### Jujur soal angka ini
 
 - **Bukan 100%** — dan itu bagus. Model diuji dengan data yang belum pernah dilihat.
-- **75 dari 85 baris adalah data sintetis** buatan saya untuk mengajar. Angka di atas
+- **75 dari 85 baris adalah data sintetis** untuk pengujian. Angka di atas
   belum bisa diklaim sebagai performa produksi.
-- Untuk angka yang layak masuk CV, ganti data sintetis dengan **minimal 300–500
-  catatan asli** yang dilabeli manual.
+- Untuk angka yang layak diklaim sebagai performa produksi, ganti data sintetis
+  dengan **minimal 300-500 catatan asli** yang dilabeli manual.
 - F1 terendah ada di `follow_up` vs `harga` karena kalimat "minta diskon" dan
   "minta pricelist" memang mirip secara kata.
 
@@ -65,7 +67,6 @@ data/datasets/
 └── visits_asli.json            # 10 catatan asli dari API proyek
 
 storage/models/model_nlp.joblib # hasil latihan (di-gitignore)
-examples/vercel-proxy/ai.js     # contoh serverless Vercel (proxy)
 ```
 
 ---
@@ -112,27 +113,25 @@ Hasil:
 
 ---
 
-## Cara menyambung ke dashboard BD Workspace
+## Integrasi dari aplikasi lain
 
-1. **Deploy API** (`python -m onprem_ai serve`) ke layanan Python
-   (Railway / Render / Fly.io / VPS). Endpoint `/classify` butuh token, jadi
-   proxy harus menyimpan kredensial di server, bukan di browser.
-2. **Salin `examples/vercel-proxy/ai.js`** ke folder `api/` proyek BD Workspace.
-3. **Set Environment Variable** di Vercel:
-   ```
-   AI_SERVICE_URL = https://alamat-service-python-kamu
-   ```
-4. Di frontend, panggil:
-   ```js
-   const r = await fetch('/api/ai', {
-     method: 'POST',
-     headers: { 'Content-Type': 'application/json' },
-     body: JSON.stringify({ teks: catatan })
-   });
-   const { label, probabilitas } = await r.json();
-   ```
+API berjalan di jaringan internal; aplikasi pemanggil memakai endpoint
+`POST /classify` dengan token Bearer. Tidak ada proxy cloud: catatan kunjungan
+tidak perlu keluar dari jaringan.
 
-Token dan URL service tetap di server — browser tidak pernah menerimanya.
+```js
+const r = await fetch("http://127.0.0.1:8788/classify", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    Authorization: "Bearer " + token,
+  },
+  body: JSON.stringify({ teks: catatan }),
+});
+const { label, probabilities } = await r.json();
+```
+
+Token disimpan di server pemanggil, bukan di browser pengguna akhir.
 
 ---
 

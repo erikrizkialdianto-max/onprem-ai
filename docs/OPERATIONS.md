@@ -124,5 +124,5 @@ DELETE FROM audit_event WHERE ts < now() - interval '365 days';
 | `/ask` 503 | Index belum dibangun | `python -m onprem_ai ingest` |
 | `/classify` 503 | Model belum dilatih | `python -m onprem_ai train-nlp` |
 | Qdrant "already locked" | Proses lain masih memakai direktori | Tutup proses, hapus `storage/qdrant/.lock` |
-| Login 429 saat uji | Rate limit 5/menit | Tunggu 60 detik atau restart proses |
+| Login 429 saat uji | Rate limit 5 kegagalan/menit per IP | Tunggu 60 detik, atau hapus riwayat IP: `python -c "from onprem_ai.db import repository; repository.hapus_gagal_login(\"127.0.0.1\")"` |
 | Port 8788 tertahan | Proses lama belum mati | `Get-NetTCPConnection -LocalPort 8788` lalu hentikan PID |

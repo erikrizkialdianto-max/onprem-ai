@@ -1,10 +1,12 @@
 # On-Prem AI
 
+[![CI](https://github.com/erikrizkialdianto-max/onprem-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/erikrizkialdianto-max/onprem-ai/actions/workflows/ci.yml)
+
 Asisten dokumen internal yang berjalan **sepenuhnya di mesin sendiri**: menjawab
 pertanyaan dari SOP, kebijakan keamanan, katalog produk, dan FAQ — selalu dengan
 sitasi, dengan kontrol akses per tier, dan jejak audit.
 
-Dipakai untuk menggantikan kebiasaan "cari manual di folder Drive": satu
+Dirancang untuk menggantikan kebiasaan "cari manual di folder Drive": satu
 endpoint, jawaban terukur, dan batas akses yang tidak bergantung pada kejujuran
 pengguna.
 
@@ -16,11 +18,11 @@ pengguna.
 
 | | |
 |---|---|
-| Versi | 0.6.2 |
+| Versi | 0.7.0 |
 | Python | 3.12+ (diuji di 3.14.7, Windows) |
 | Database | PostgreSQL 15+ |
 | Lisensi | MIT |
-| Status | Dipakai internal; belum ada deployment produksi multi-tenant |
+| Status | Pilot internal; belum ada deployment produksi multi-tenant |
 
 ---
 
@@ -41,6 +43,12 @@ ditolak untuk akun publik dan dijawab untuk admin. Tier berasal dari role akun,
 bukan dari body request. Tangkapan layar di atas diambil dari server lokal yang
 benar-benar berjalan (latensi 156 ms, bukan mock).
 
+Di halaman yang sama ada panel **alur kepatuhan SOP** dengan tiga langkah yang
+bisa diklik: periksa laporan contoh → buat deviasi → ajukan aksi penutupan lalu
+coba setujui sendiri. Langkah terakhir sengaja ditolak `403` oleh server
+("pemohon tidak boleh menyetujui aksinya sendiri") untuk menunjukkan pemisahan
+tugas, bukan sekadar teks di dokumentasi.
+
 ---
 
 ## Kemampuan
@@ -57,7 +65,8 @@ benar-benar berjalan (latensi 156 ms, bukan mock).
 | Inbox tindak lanjut | `GET /notifications`: deviasi terbuka, aksi menunggu, dan untuk admin: aksi yang perlu disetujui |
 | Klasifikasi teks | 5 label (`closing`, `follow_up`, `harga`, `kompetitor`, `tidak_minat`), TF-IDF + Logistic Regression |
 | Vector store | numpy (default, tanpa server) atau Qdrant (server/lokal) dengan paritas hasil |
-| Generator opsional | Ollama `qwen2.5:1.5b` — **bukan** default; hasil benchmark lebih buruk dari ekstraktif |
+| Generator opsional | Ollama `qwen2.5:1.5b` - **bukan** default; hasil benchmark lebih buruk dari ekstraktif |
+| Streaming LLM | `POST /ask/stream` (SSE: `meta` → `delta` → `selesai`); lihat `docs/STREAMING.md` |
 
 ---
 
@@ -98,7 +107,32 @@ Alur satu pertanyaan:
 4. Bila tidak ada bukti yang cukup → **ditolak**, bukan dikarang.
 5. Hasil (termasuk penolakan) ditulis ke `audit_event`.
 
-Detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Alur lengkap, termasuk kepatuhan SOP dan gerbang persetujuan:
+
+```mermaid
+flowchart TD
+    A[Pertanyaan / laporan] --> B{Token valid?}
+    B -- tidak --> Z[401]
+    B -- ya --> C[Role → tier]
+    C --> D[Guard input<br/>injeksi / rahasia]
+    D -- ditolak --> E[Audit: blocked]
+    D -- lolos --> F[Retrieval difilter tier]
+    F --> G{Cukup bukti?}
+    G -- tidak --> H[Audit: not_found<br/>tolak, bukan karang]
+    G -- ya --> I[Jawaban + sitasi]
+    I --> J[Audit: answered]
+
+    A --> K[Periksa kepatuhan SOP]
+    K --> L[Temuan bersitasi<br/>compliant / violation / unclear]
+    L --> M[Deviasi<br/>open → acknowledged → resolved]
+    M --> N[Ajukan aksi]
+    N --> O{Pemohon ≠ penyetuju?}
+    O -- tidak --> P[403]
+    O -- ya --> Q[Eksekusi dalam transaksi<br/>+ audit]
+```
+
+Detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Ringkasan produk, pengguna,
+dan roadmap: [docs/PRODUCT_ONEPAGER.md](docs/PRODUCT_ONEPAGER.md).
 
 ---
 
@@ -158,9 +192,12 @@ powershell -ExecutionPolicy Bypass -File scripts/dev_up.ps1 -RebuildQdrant
 
 ### Docker
 
-`docker-compose.yml` menyediakan Qdrant dan PostgreSQL. **Belum diuji di mesin
-pengembangan ini** karena Docker tidak terpasang; file hanya divalidasi sebagai
-YAML. Gunakan hanya setelah menjalankan `docker compose config` dan uji asap.
+`docker-compose.yml` menyediakan Qdrant dan PostgreSQL. Konfigurasi ini
+**diuji otomatis di CI**: job `Docker compose end-to-end` menyalakan kedua
+layanan, menjalankan migrasi, mengisi Qdrant, menjalankan seluruh tes, lalu
+`scripts/smoke_api.py`. Di mesin pengembangan Windows ini Docker tidak
+terpasang, jadi verifikasi lokal belum dilakukan — jangan menganggapnya sudah
+teruji di mesin Anda hanya karena CI hijau.
 
 ---
 
@@ -178,6 +215,7 @@ Semua endpoint selain `/health` dan `/auth/login` membutuhkan
 | GET | `/auth/me` | token | Email, role, tier, expiry |
 | GET | `/documents` | token | Dokumen yang boleh dilihat tier user |
 | POST | `/ask` | token | `{pertanyaan, k, mode}` → jawaban + sitasi |
+| POST | `/ask/stream` | token | Mode `llm` sebagai SSE: `meta`, `delta`, `selesai` |
 | POST | `/classify` | token | `{teks}` → label + probabilitas |
 | GET | `/audit?batas=20` | admin | Jejak audit terakhir |
 | POST | `/compliance/check` | token | Periksa laporan terhadap aturan SOP yang terlihat tier user |
@@ -236,15 +274,15 @@ Setiap angka di repo ini punya perintah yang bisa dijalankan ulang.
 powershell -File scripts\verify.ps1   # pytest + semua eval + smoke API
 ```
 
-| Klaim | Perintah | Hasil terakhir (2026-12-07) |
+| Klaim | Perintah | Hasil terakhir (2026-12-09) |
 |---|---|---|
 | RAG set bersih | `python scripts\eval_bersih.py` | 11/12 (91,7%); jebakan ditolak **2/2** |
 | Answerability (dev) | `python scripts\eval_answerability_dev.py` | dijawab **7/7**; ditolak **6/6** |
 | Answerability (held-out) | `python scripts\eval_answerability_heldout.py` | dijawab **3/5**; ditolak **4/5** |
 | Red-team | `python scripts\eval_redteam.py` | 11/11 |
 | Paritas Qdrant | `python scripts\eval_qdrant.py` | 12/12; filter dokumen lulus |
-| Unit + integrasi | `python -m pytest tests -q` | 63 passed, 6 di-skip tanpa DB |
-| API end-to-end | `python scripts\smoke_api.py` | 18/18 (butuh server + DB) |
+| Unit + integrasi | `python -m pytest tests -q` | 75 passed dengan PostgreSQL |
+| API end-to-end | `python scripts\smoke_api.py` | 21/21 (butuh server + DB) |
 | Klasifikasi NLP | `python -m onprem_ai train-nlp` | akurasi 72,7% pada data sintetis |
 
 Red-team dan Qdrant memakai `storage/qdrant` secara eksklusif: jalankan saat
@@ -287,8 +325,8 @@ Catatan kejujuran:
 ├── scripts/                # eval, smoke test, build index, verifikasi
 ├── tests/                  # pytest (unit + integrasi PostgreSQL)
 ├── data/                   # dokumen sumber + dataset
-├── docs/                   # arsitektur, API, operasi, catatan proyek
-├── docker-compose.yml      # Qdrant + PostgreSQL (belum diuji lokal)
+├── docs/                   # arsitektur, API, operasi, ringkasan produk
+├── docker-compose.yml      # Qdrant + PostgreSQL (diuji di CI)
 └── pyproject.toml
 ```
 
@@ -318,18 +356,21 @@ Backup, migrasi, dan checklist rilis: [docs/OPERATIONS.md](docs/OPERATIONS.md).
    4/5 ditolak, dan satu pertanyaan durasi masih lolos karena angka durasi lain
    muncul di konteks. Perbaikan yang benar: model answerability/groundedness.
 2. **Belum ada multi-tenant.** Satu deployment = satu organisasi.
-3. **Rate limit login disimpan di memori proses**; restart menghapus hitungan
-   dan tidak berlaku lintas worker.
-4. **Qdrant lokal mengunci direktori** saat proses masih hidup — tutup proses
+3. **Qdrant lokal mengunci direktori** saat proses masih hidup - tutup proses
    sebelum rebuild.
-5. **Docker belum teruji** di lingkungan ini.
-6. **Generator LLM lokal** (1.5B) belum layak interaktif: ~15 detik/pertanyaan
-   dan pernah berhalusinasi satu angka.
-7. **Kepatuhan SOP masih rule-based.** Hanya pola yang disepakati yang
+4. **Generator LLM lokal** (1.5B) belum layak interaktif: ~15 detik/pertanyaan
+   pada perangkat uji, dan pernah berhalusinasi satu angka. Streaming sudah
+   tersedia (`/ask/stream`) tetapi tidak mempercepat token pertama secara
+   signifikan di CPU 2 inti; lihat `docs/STREAMING.md` untuk angka terukur.
+5. **Kepatuhan SOP masih rule-based.** Hanya pola yang disepakati yang
    diperiksa; parafrase baru bisa lolos. Aturan tanpa pola dikembalikan sebagai
    `unclear` untuk direview manusia, bukan dianggap patuh.
-8. **Approval baru untuk role `admin`.** Belum ada role approver terpisah, dan
+6. **Approval baru untuk role `admin`.** Belum ada role approver terpisah, dan
    aksi di luar `tutup_deviasi` hanya dicatat untuk dieksekusi worker lain.
+7. **Rate limit login berbasis IP** dan disimpan di PostgreSQL. Hitungan
+   bertahan setelah restart dan berlaku lintas worker, tetapi pengguna di balik
+   NAT yang sama berbagi kuota.
+8. **Docker baru teruji di CI**, belum di mesin pengembangan Windows ini.
 
 ---
 

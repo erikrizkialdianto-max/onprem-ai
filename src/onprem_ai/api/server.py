@@ -14,6 +14,7 @@ Aturan akses:
 Tier TIDAK diambil dari body request. Tier berasal dari role user yang login.
 """
 
+import json
 import time
 from contextlib import asynccontextmanager
 from datetime import date
@@ -21,7 +22,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from psycopg import errors as pg_errors
 from pydantic import BaseModel, Field
 
@@ -35,22 +36,15 @@ from onprem_ai.rag import acl, answer, generate, store
 
 BATAS_LOGIN = 5
 JENDELA_LOGIN = 60  # detik
-_gagal = {}  # ip -> [timestamp kegagalan, ...]
 
 
 def _login_diizinkan(ip):
-    """Batasi hanya percobaan GAGAL; login sukses tidak menghabiskan kuota."""
-    sekarang = time.time()
-    riwayat = [t for t in _gagal.get(ip, []) if sekarang - t < JENDELA_LOGIN]
-    if riwayat:
-        _gagal[ip] = riwayat
-    else:
-        _gagal.pop(ip, None)
-    return len(riwayat) < BATAS_LOGIN
+    """Batasi hanya percobaan GAGAL; login sukses tidak menghabiskan kuota.
 
-
-def _catat_gagal(ip):
-    _gagal.setdefault(ip, []).append(time.time())
+    Hitungan ada di tabel `login_failure`, bukan memori proses, sehingga
+    bertahan setelah restart dan sama di semua worker.
+    """
+    return repository.jumlah_gagal_login(ip, JENDELA_LOGIN) < BATAS_LOGIN
 
 
 @asynccontextmanager
@@ -198,9 +192,9 @@ def login(body: LoginBody, request: Request):
         user_agent=request.headers.get("user-agent"),
     )
     if not sesi:
-        _catat_gagal(ip)
+        repository.catat_gagal_login(ip)
         raise HTTPException(status_code=401, detail="Email atau password salah.")
-    _gagal.pop(ip, None)
+    repository.hapus_gagal_login(ip)
     return {"ok": True, **sesi}
 
 
@@ -260,11 +254,14 @@ def ask(body: AskBody, user=Depends(pengguna_sekarang)):
     try:
         if body.mode == "llm":
             hasil = generate.jawab_llm(
-                body.pertanyaan, k=body.k, user_tier=user["tier"]
+                body.pertanyaan,
+                k=body.k,
+                user_tier=user["tier"],
+                pengguna=user,
             )
             teks, disensor = acl.redaksi(hasil.get("jawaban") or "")
             hasil["jawaban"] = teks
-            hasil["diredaksi"] = disensor
+            hasil["diredaksi"] = int(hasil.get("diredaksi") or 0) + disensor
             hasil["user_tier"] = user["tier"]
             return hasil
         return answer.ask(
@@ -277,6 +274,54 @@ def ask(body: AskBody, user=Depends(pengguna_sekarang)):
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except SystemExit as exc:  # generator LLM memakai SystemExit
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.post("/ask/stream")
+def ask_stream(body: AskBody, user=Depends(pengguna_sekarang)):
+    """Jawaban LLM sebagai Server-Sent Events: meta -> delta* -> selesai.
+
+    Hanya untuk mode "llm". Mode ekstraktif sudah instan, tidak perlu stream.
+    Token tidak boleh dikirim dari body, sama seperti /ask.
+    """
+    if body.user_tier is not None:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "user_tier tidak boleh dikirim dari body. Tier ditentukan dari "
+                "role akun yang login."
+            ),
+        )
+    if body.mode != "llm":
+        raise HTTPException(
+            status_code=400,
+            detail="Streaming hanya tersedia untuk mode 'llm'.",
+        )
+
+    acl.set_tier_map(repository.dokumen_tier())
+
+    def acara():
+        try:
+            for ev in generate.alirkan_llm(
+                body.pertanyaan,
+                k=body.k,
+                user_tier=user["tier"],
+                pengguna=user,
+                channel="api-stream",
+            ):
+                yield f"event: {ev['event']}\ndata: {json.dumps(ev['data'], ensure_ascii=False)}\n\n"
+        except RuntimeError as exc:
+            pesan = json.dumps({"pesan": str(exc)}, ensure_ascii=False)
+            yield f"event: galat\ndata: {pesan}\n\n"
+
+    return StreamingResponse(
+        acara(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @app.post("/classify")

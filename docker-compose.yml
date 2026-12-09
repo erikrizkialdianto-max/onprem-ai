@@ -1,6 +1,9 @@
 # Layanan pendukung lokal: Qdrant + PostgreSQL.
 #
-# Belum diuji di mesin pengembangan ini (Docker tidak terpasang).
+# Diuji otomatis di CI (job "Docker compose end-to-end"): compose dinyalakan,
+# migrasi + ingest dijalankan, seluruh tes dan smoke test lulus. Di mesin
+# pengembangan Windows ini Docker tidak terpasang, jadi verifikasi lokal belum
+# dilakukan.
 # Validasi dulu:  docker compose config
 # Jalankan      :  docker compose up -d
 # Qdrant        :  http://localhost:6333/dashboard

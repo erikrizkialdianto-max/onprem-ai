@@ -63,6 +63,32 @@ def test_sesi_kedaluwarsa_tidak_dipakai(akun):
     assert service.user_dari_token(sesi["token"]) is None
 
 
+def test_rate_limit_login_disimpan_di_database():
+    ip = f"uji-{uuid.uuid4().hex[:8]}"
+    try:
+        assert repository.jumlah_gagal_login(ip, 60) == 0
+
+        for _ in range(5):
+            repository.catat_gagal_login(ip)
+        assert repository.jumlah_gagal_login(ip, 60) == 5
+
+        # Satu kegagalan lama tidak boleh ikut terhitung di jendela 60 detik.
+        with connection.koneksi() as conn:
+            conn.execute(
+                "INSERT INTO login_failure (ip, ts) "
+                "VALUES (%s, now() - interval '2 minutes')",
+                (ip,),
+            )
+        assert repository.jumlah_gagal_login(ip, 60) == 5
+        assert repository.jumlah_gagal_login(ip, 600) == 6
+
+        # Login sukses mengosongkan kuota IP ini.
+        assert repository.hapus_gagal_login(ip) == 6
+        assert repository.jumlah_gagal_login(ip, 60) == 0
+    finally:
+        repository.hapus_gagal_login(ip)
+
+
 def test_audit_tersimpan_dan_terbaca():
     repository.catat_audit(
         "pertanyaan uji otomatis",

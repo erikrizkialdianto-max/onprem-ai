@@ -1,7 +1,6 @@
 # Modul Kepatuhan SOP & Persetujuan Manusia
 
-Dokumen ini menjelaskan modul yang ditambahkan untuk menutup dua kebutuhan
-lowongan AI Specialist di lingkungan operasional:
+Dokumen ini menjelaskan modul yang menutup dua kebutuhan operasional:
 
 1. **Pemeriksaan kepatuhan SOP** dengan temuan yang bisa ditelusuri ke aturan
    dan dokumen sumber.

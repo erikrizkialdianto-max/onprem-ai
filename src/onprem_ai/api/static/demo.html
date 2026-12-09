@@ -162,6 +162,22 @@
       footer { color: var(--tinta-lembut); font-size: 13px; }
       footer code { font-family: var(--mono); background: #eef1f6; padding: 1px 5px; border-radius: 4px; }
       .kosong { color: var(--tinta-lembut); font-size: 13px; }
+      ul.temuan {
+        list-style: none;
+        margin: 0 0 12px;
+        padding: 0;
+        display: grid;
+        gap: 8px;
+        font-size: 13px;
+      }
+      ul.temuan li {
+        background: #fafbfc;
+        border: 1px solid #e6e9ef;
+        border-radius: 6px;
+        padding: 8px 10px;
+      }
+      ul.temuan small { color: var(--tinta-lembut); }
+      ul.temuan .pill { margin-left: 4px; }
     </style>
   </head>
   <body>
@@ -258,6 +274,22 @@
         yang login menjadi tier. Kirim <code>user_tier</code> di body dan server
         menolak dengan 400.
       </p>
+
+      <section class="panel" id="panel-kepatuhan">
+        <h2>Alur kepatuhan SOP</h2>
+        <p class="hint">
+          Laporan uji → temuan bersitasi → deviasi → persetujuan admin lain.
+          Memakai sesi admin halaman ini; langkah 3 sengaja gagal untuk
+          menunjukkan pemisahan tugas.
+        </p>
+        <textarea id="laporan">Kunjungan ke Toko Maju Jaya. Saya langsung menawarkan diskon 30 persen tanpa membawa materi. Setelah pulang, saya kirim data internal ke ChatGPT untuk merangkum. Catatan belum saya beri kategori.</textarea>
+        <div class="row" style="margin-top: 10px">
+          <button id="btn-periksa">1. Periksa kepatuhan</button>
+          <button id="btn-deviasi" disabled>2. Buat deviasi</button>
+          <button id="btn-aksi" disabled>3. Coba setujui sendiri</button>
+        </div>
+        <div id="hasil-kepatuhan"></div>
+      </section>
 
       <footer>
         Halaman ini dilayani server lokal di <code>/demo</code> dan tidak memakai
@@ -475,6 +507,175 @@
         if (e.key === "Enter") {
           e.preventDefault();
           bandingkan();
+        }
+      });
+
+      // --- Alur kepatuhan SOP: periksa -> deviasi -> coba setujui sendiri ---
+      const kotakKepatuhan = document.getElementById("hasil-kepatuhan");
+      const btnPeriksa = document.getElementById("btn-periksa");
+      const btnDeviasi = document.getElementById("btn-deviasi");
+      const btnAksi = document.getElementById("btn-aksi");
+      let temuanPelanggaran = null;
+      let deviasiDibuat = null;
+
+      function aman(teks) {
+        return String(teks ?? "").replace(/[&<>"']/g, (c) => ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[c]);
+      }
+
+      function tulis(html) {
+        kotakKepatuhan.innerHTML = html;
+      }
+
+      async function kirim(token, path, body) {
+        const r = await fetch(path, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer " + token,
+          },
+          body: JSON.stringify(body),
+        });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          const galat = new Error(data.detail || "HTTP " + r.status);
+          galat.status = r.status;
+          throw galat;
+        }
+        return data;
+      }
+
+      function kelasStatus(status) {
+        if (status === "violation") return " tolak";
+        if (status === "compliant") return " ok";
+        return "";
+      }
+
+      btnPeriksa.addEventListener("click", async () => {
+        btnPeriksa.disabled = true;
+        btnDeviasi.disabled = true;
+        btnAksi.disabled = true;
+        temuanPelanggaran = null;
+        deviasiDibuat = null;
+        tulis("<p class='kosong'>memeriksa.</p>");
+        try {
+          const token = await login("admin");
+          const laporan = document.getElementById("laporan").value.trim();
+          const h = await kirim(token, "/compliance/check", { laporan });
+          const temuan = h.temuan || [];
+          const pelanggaran = temuan.filter((t) => t.status === "violation");
+          temuanPelanggaran = pelanggaran[0] || null;
+
+          let html =
+            "<p class='hint'>" +
+            aman(h.jumlah_aturan) +
+            " aturan diperiksa, " +
+            aman(pelanggaran.length) +
+            " pelanggaran, " +
+            aman(h.latency_ms) +
+            " ms.</p><ul class='temuan'>";
+          for (const t of temuan) {
+            html +=
+              "<li><strong>" +
+              aman(t.rule_id) +
+              "</strong> <span class='pill" +
+              kelasStatus(t.status) +
+              "'>" +
+              aman(t.status) +
+              "</span><br>" +
+              aman(t.judul) +
+              (t.reason ? "<br><small>" + aman(t.reason) + "</small>" : "") +
+              "<br><small>sumber: " +
+              aman(t.source_file) +
+              " — " +
+              aman(t.section_title) +
+              "</small></li>";
+          }
+          html += "</ul>";
+          if (temuanPelanggaran) {
+            html +=
+              "<p class='hint'>Temuan #" +
+              aman(temuanPelanggaran.id) +
+              " (" +
+              aman(temuanPelanggaran.rule_id) +
+              ") siap ditindaklanjuti.</p>";
+          } else {
+            html += "<p class='hint'>Tidak ada pelanggaran; langkah deviasi dilewati.</p>";
+          }
+          tulis(html);
+          btnDeviasi.disabled = !temuanPelanggaran;
+        } catch (e) {
+          tulis("<p class='kosong'>Gagal memeriksa: " + aman(e.message) + "</p>");
+        } finally {
+          btnPeriksa.disabled = false;
+        }
+      });
+
+      btnDeviasi.addEventListener("click", async () => {
+        if (!temuanPelanggaran) return;
+        btnDeviasi.disabled = true;
+        try {
+          const token = await login("admin");
+          const akun = AKUN_LOKAL.admin;
+          const h = await kirim(token, "/deviations", {
+            finding_id: temuanPelanggaran.id,
+            owner_email: akun.email,
+          });
+          deviasiDibuat = h.deviasi;
+          tulis(
+            "<p class='hint'>Deviasi #" +
+              aman(deviasiDibuat.id) +
+              " dibuat untuk " +
+              aman(deviasiDibuat.owner_email) +
+              ", status <strong>" +
+              aman(deviasiDibuat.status) +
+              "</strong>.</p><p class='hint'>Langkah berikutnya: ajukan aksi penutupan, lalu coba setujui sendiri — server harus menolak karena pemohon dan penyetuju tidak boleh orang yang sama.</p>"
+          );
+          btnAksi.disabled = false;
+        } catch (e) {
+          tulis("<p class='kosong'>Gagal membuat deviasi: " + aman(e.message) + "</p>");
+          btnDeviasi.disabled = false;
+        }
+      });
+
+      btnAksi.addEventListener("click", async () => {
+        if (!deviasiDibuat) return;
+        btnAksi.disabled = true;
+        try {
+          const token = await login("admin");
+          const aksi = await kirim(token, "/actions", {
+            action_type: "tutup_deviasi",
+            payload: { deviation_id: deviasiDibuat.id },
+            reason: "Demo: coba menutup deviasi tanpa persetujuan pihak lain.",
+          });
+          let html =
+            "<p class='hint'>Aksi #" +
+            aman(aksi.aksi.id) +
+            " diajukan, status <strong>pending</strong>.</p>";
+          try {
+            await kirim(token, "/actions/" + aksi.aksi.id + "/approve", {
+              note: "Demo: menyetujui aksi sendiri.",
+            });
+            html += "<p class='kosong'>Tidak terduga: aksi sendiri disetujui.</p>";
+          } catch (e) {
+            html +=
+              "<p class='hint'><strong>Ditolak " +
+              aman(e.status) +
+              ":</strong> " +
+              aman(e.message) +
+              "</p><p class='hint'>Itu yang diharapkan. Penyelesaian butuh admin lain: <code>POST /actions/" +
+              aman(aksi.aksi.id) +
+              "/approve</code> dengan akun berbeda.</p>";
+          }
+          tulis(html);
+        } catch (e) {
+          tulis("<p class='kosong'>Gagal mengajukan aksi: " + aman(e.message) + "</p>");
+          btnAksi.disabled = false;
         }
       });
 

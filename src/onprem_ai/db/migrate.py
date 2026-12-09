@@ -50,7 +50,7 @@ def main():
     print(
         "Tabel : document, app_user, user_session, audit_event, "
         "compliance_check, compliance_finding, deviation, "
-        "deviation_follow_up, action_request, approval_event"
+        "deviation_follow_up, action_request, approval_event, login_failure"
     )
     print(f"Seed  : {len(SEED)} dokumen")
     if berbeda:

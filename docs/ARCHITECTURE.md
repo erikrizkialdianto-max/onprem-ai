@@ -104,6 +104,6 @@ audit_event(id PK, ts, user_email, role, question,
 
 - Penjaga input berbasis regex: parafrase baru bisa lolos.
 - Answerability heuristik: dua jebakan pada set bersih lolos.
-- Rate limit disimpan di memori proses: tidak berlaku lintas worker/restart.
+- Rate limit login disimpan di tabel `login_failure`: bertahan setelah restart dan berlaku lintas worker, tetapi kuota dibagi per IP (pengguna di balik NAT berbagi kuota).
 - Qdrant mode lokal memakai lock file: satu proses saja.
 - Belum ada retensi otomatis untuk `audit_event` dan `user_session` kedaluwarsa.

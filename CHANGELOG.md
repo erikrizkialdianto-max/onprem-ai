@@ -3,6 +3,49 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan
 [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.7.0] - 2026-12-09
+
+### Ditambahkan
+
+- `POST /ask/stream`: jawaban mode `llm` sebagai Server-Sent Events
+  (`meta` → `delta` → `selesai`, plus `galat`). Teks dikirim bertahap dan
+  disensor dengan penahan 64 karakter sebelum dikirim. Detail, angka TTFT
+  terukur, dan batasannya: `docs/STREAMING.md`.
+- `scripts/stream_client.py` untuk mengukur TTFT dan melihat event.
+- Job CI `Docker compose end-to-end`: menyalakan PostgreSQL + Qdrant,
+  migrasi, ingest, seluruh tes, lalu `smoke_api.py`. Docker kini benar-benar
+  dijalankan, bukan hanya divalidasi YAML.
+- Uji unit `tests/test_streaming.py` (penolakan, event, sensor rahasia,
+  kegagalan Ollama).
+
+### Diubah
+
+- Rate limit login dipindah dari memori proses ke tabel `login_failure`:
+  bertahan setelah restart dan berlaku lintas worker. Login sukses
+  mengosongkan kuota IP; jendela 60 detik dihitung ulang saat dibaca.
+- Penjaga input (`acl.periksa_input`) kini juga berlaku untuk mode `llm`;
+  sebelumnya hanya jalur ekstraktif yang melewatinya.
+- Mode `llm` sekarang menulis audit (`answered`, `not_found`, `blocked`,
+  `error`) dan menyensor jawaban di dalam generator, bukan hanya di lapisan
+  HTTP.
+- Dokumentasi diposisikan sebagai dokumentasi produk: dokumen ringkasan
+  dipindah dan diubah namanya menjadi `docs/PRODUCT_ONEPAGER.md`, dengan
+  bagian pengguna, roadmap produk, dan penghapusan bagian yang tidak relevan
+  dengan produk.
+- Materi yang bukan bagian produk dikeluarkan dari repo: rencana belajar
+  `docs/learning/` dipindah ke luar repo, dan contoh proxy Vercel
+  `examples/vercel-proxy/` dihapus karena mengirim data lewat cloud (bertentangan
+  dengan janji on-prem) dan memanggil endpoint yang sudah berubah.
+- `docs/projects/` diperbarui: bahasa orang pertama dihapus, klaim usang
+  (autentikasi, streaming) dikoreksi, dan referensi lowongan dihapus.
+- Versi 0.7.0.
+
+### Diperbaiki
+
+- Pembacaan stream Ollama memakai `read1()`. Iterasi baris menunggu buffer
+  penuh sehingga semua token terlihat datang sekaligus; TTFT pengukuran
+  sebelumnya salah karena ini.
+
 ## [0.6.2] - 2026-12-09
 
 ### Diubah
@@ -93,7 +136,7 @@ setelah set held-out dijalankan, agar angka held-out tetap bermakna.
 - CLI `python -m onprem_ai compliance rules|check`.
 - Uji `tests/test_compliance.py`, `tests/test_approval.py`, dan
   `tests/test_compliance_integration.py` (alur penuh, butuh PostgreSQL).
-- Dokumen `docs/COMPLIANCE_APPROVAL.md` dan `docs/PORTFOLIO_ONEPAGER.md`.
+- Dokumen `docs/COMPLIANCE_APPROVAL.md` dan `docs/PRODUCT_ONEPAGER.md`.
 
 ### Diubah
 
@@ -130,7 +173,7 @@ setelah set held-out dijalankan, agar angka held-out tetap bermakna.
 - Struktur repo: `project-rag/`, `project-nlp/`, `lesson01/` dipindah ke
   `src/onprem_ai/`, `scripts/`, `docs/`.
 - Endpoint `/ask` dan `/classify` sekarang membutuhkan token.
-- Dokumentasi ditulis ulang sebagai dokumentasi produk, bukan portofolio.
+- Dokumentasi ditulis ulang sebagai dokumentasi produk.
 
 ### Keamanan
 
