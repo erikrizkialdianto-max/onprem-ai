@@ -3,6 +3,42 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan
 [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.5.0] - 2026-12-09
+
+### Ditambahkan
+
+- Modul kepatuhan SOP (`onprem_ai.compliance`): aturan yang disepakati di
+  `data/compliance/rules.json`, evaluasi deterministik `wajib_ada`/`terlarang`,
+  dan status `unclear` untuk hal yang harus direview manusia.
+- Endpoint `/compliance/check`, `/compliance/checks`, dan detail temuan dengan
+  sitasi `source_file` + `section_title`.
+- Deviasi dan tindak lanjut: tabel `deviation` + `deviation_follow_up`, endpoint
+  `/deviations` dan `/deviations/{id}/tindak-lanjut` dengan transisi status
+  yang divalidasi.
+- Aksi dengan persetujuan manusia: tabel `action_request` + `approval_event`,
+  endpoint `/actions`, `/actions/{id}/approve`, `/actions/{id}/reject`.
+  Pemohon tidak boleh menyetujui aksinya sendiri.
+- Aksi deterministik `tutup_deviasi` dieksekusi dalam transaksi yang sama
+  dengan keputusan approval.
+- CLI `python -m onprem_ai compliance rules|check`.
+- Uji `tests/test_compliance.py`, `tests/test_approval.py`, dan
+  `tests/test_compliance_integration.py` (alur penuh, butuh PostgreSQL).
+- Dokumen `docs/COMPLIANCE_APPROVAL.md` dan `docs/PORTFOLIO_ONEPAGER.md`.
+
+### Diubah
+
+- `requires-python` menjadi `>=3.12` agar konsisten dengan `numpy==2.5.3`.
+- `requirements.txt` kini memuat `fastapi`, `uvicorn`, dan `psycopg` sehingga
+  `pip install -r requirements.txt` cukup untuk menjalankan API.
+- Versi paket diselaraskan ke 0.5.0 (sebelumnya README 0.4.1 vs paket 0.4.0).
+
+### Keamanan
+
+- Aturan disaring per tier user; aturan untuk dokumen tak terdaftar dianggap
+  `restricted` (fail-closed).
+- Transisi deviasi dan keputusan approval hanya lewat satu modul kebijakan
+  yang diuji, bukan pengecekan ad-hoc di route.
+
 ## [0.4.0] - 2026-12-07
 
 ### Ditambahkan

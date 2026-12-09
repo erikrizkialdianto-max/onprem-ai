@@ -4,7 +4,7 @@
 
 | Komponen | Versi | Catatan |
 |---|---|---|
-| Python | 3.11+ | Diuji di 3.14.7 Windows |
+| Python | 3.12+ | Diuji di 3.14.7 Windows |
 | PostgreSQL | 15+ | Diuji di 17.12 portable |
 | Qdrant | opsional | Mode lokal (tanpa server) atau container |
 | Ollama | opsional | Hanya untuk `mode: "llm"` |

@@ -47,7 +47,11 @@ def migrasi():
 def main():
     berbeda = migrasi()
     print("=== MIGRASI SELESAI ===")
-    print("Tabel : document, app_user, user_session, audit_event")
+    print(
+        "Tabel : document, app_user, user_session, audit_event, "
+        "compliance_check, compliance_finding, deviation, "
+        "deviation_follow_up, action_request, approval_event"
+    )
     print(f"Seed  : {len(SEED)} dokumen")
     if berbeda:
         print(f"PERINGATAN: tier statis berbeda dari seed: {berbeda}")

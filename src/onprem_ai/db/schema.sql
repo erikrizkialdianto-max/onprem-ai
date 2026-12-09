@@ -49,3 +49,116 @@ CREATE TABLE IF NOT EXISTS audit_event (
 );
 
 CREATE INDEX IF NOT EXISTS idx_audit_event_ts ON audit_event (ts DESC);
+
+-- --- Kepatuhan SOP ---------------------------------------------------------
+-- Satu pemeriksaan = satu laporan yang dievaluasi terhadap aturan yang
+-- disetujui manusia. Temuan disimpan terpisah supaya bisa ditindaklanjuti.
+
+CREATE TABLE IF NOT EXISTS compliance_check (
+    id             BIGSERIAL PRIMARY KEY,
+    ts             TIMESTAMPTZ NOT NULL DEFAULT now(),
+    user_email     TEXT,
+    role           TEXT,
+    laporan        TEXT NOT NULL,
+    engine         TEXT NOT NULL DEFAULT 'rule'
+                   CHECK (engine IN ('rule', 'llm')),
+    jumlah_temuan  INTEGER NOT NULL DEFAULT 0,
+    latency_ms     INTEGER,
+    channel        TEXT NOT NULL DEFAULT 'api'
+);
+
+CREATE INDEX IF NOT EXISTS idx_compliance_check_ts
+    ON compliance_check (ts DESC);
+
+CREATE TABLE IF NOT EXISTS compliance_finding (
+    id            BIGSERIAL PRIMARY KEY,
+    check_id      BIGINT NOT NULL
+                  REFERENCES compliance_check (id) ON DELETE CASCADE,
+    rule_id       TEXT NOT NULL,
+    status        TEXT NOT NULL
+                  CHECK (status IN ('compliant', 'violation', 'unclear')),
+    severity      TEXT NOT NULL
+                  CHECK (severity IN ('low', 'medium', 'high', 'critical')),
+    source_file   TEXT,
+    section_title TEXT,
+    evidence      TEXT,
+    reason        TEXT,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_compliance_finding_check
+    ON compliance_finding (check_id);
+CREATE INDEX IF NOT EXISTS idx_compliance_finding_status
+    ON compliance_finding (status);
+
+-- --- Deviasi & tindak lanjut ----------------------------------------------
+
+CREATE TABLE IF NOT EXISTS deviation (
+    id              BIGSERIAL PRIMARY KEY,
+    finding_id      BIGINT NOT NULL UNIQUE
+                    REFERENCES compliance_finding (id) ON DELETE CASCADE,
+    owner_email     TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'open'
+                    CHECK (status IN ('open', 'acknowledged', 'resolved')),
+    due_date        DATE,
+    created_by      TEXT,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    resolved_at     TIMESTAMPTZ,
+    resolution_note TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_deviation_status ON deviation (status);
+CREATE INDEX IF NOT EXISTS idx_deviation_owner ON deviation (owner_email);
+
+CREATE TABLE IF NOT EXISTS deviation_follow_up (
+    id           BIGSERIAL PRIMARY KEY,
+    deviation_id BIGINT NOT NULL
+                 REFERENCES deviation (id) ON DELETE CASCADE,
+    ts           TIMESTAMPTZ NOT NULL DEFAULT now(),
+    author_email TEXT,
+    note         TEXT NOT NULL,
+    status_from  TEXT,
+    status_to    TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_deviation_follow_up_deviation
+    ON deviation_follow_up (deviation_id);
+
+-- --- Aksi yang butuh persetujuan manusia -----------------------------------
+-- Action request TIDAK dieksekusi saat dibuat. Status 'approved' hanya bisa
+-- diberikan oleh admin yang berbeda dari pemohon. Aksi deterministik yang
+-- dikenal (mis. tutup_deviasi) dieksekusi di transaksi yang sama.
+
+CREATE TABLE IF NOT EXISTS action_request (
+    id             BIGSERIAL PRIMARY KEY,
+    ts             TIMESTAMPTZ NOT NULL DEFAULT now(),
+    requested_by   TEXT NOT NULL,
+    action_type    TEXT NOT NULL,
+    payload        JSONB NOT NULL DEFAULT '{}'::jsonb,
+    reason         TEXT,
+    status         TEXT NOT NULL DEFAULT 'pending'
+                   CHECK (status IN ('pending', 'approved', 'rejected')),
+    decided_by     TEXT,
+    decided_at     TIMESTAMPTZ,
+    decision_note  TEXT,
+    executed_at    TIMESTAMPTZ,
+    execution_note TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_action_request_status
+    ON action_request (status);
+
+CREATE TABLE IF NOT EXISTS approval_event (
+    id          BIGSERIAL PRIMARY KEY,
+    action_id   BIGINT NOT NULL
+                REFERENCES action_request (id) ON DELETE CASCADE,
+    ts          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    actor_email TEXT NOT NULL,
+    actor_role  TEXT NOT NULL,
+    decision    TEXT NOT NULL
+                CHECK (decision IN ('approved', 'rejected')),
+    note        TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_approval_event_action
+    ON approval_event (action_id);

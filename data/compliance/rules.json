@@ -1,0 +1,74 @@
+[
+  {
+    "id": "SOP-VISIT-01",
+    "judul": "Persiapan kunjungan",
+    "source_file": "sop_kunjungan.md",
+    "section": "Persiapan sebelum kunjungan",
+    "severity": "medium",
+    "deskripsi": "Laporan harus menyebut target toko dan materi yang disiapkan (katalog/harga).",
+    "wajib_ada": [
+      "(?:daftar\\s+toko|toko\\s+target|target\\s+kunjungan)",
+      "(?:katalog|daftar\\s+harga|pricelist)"
+    ],
+    "terlarang": []
+  },
+  {
+    "id": "SOP-VISIT-02",
+    "judul": "Status kunjungan",
+    "source_file": "sop_kunjungan.md",
+    "section": "Saat kunjungan",
+    "severity": "high",
+    "deskripsi": "Status kunjungan wajib salah satu: Prospek, Order Pertama, atau Repeat Order.",
+    "wajib_ada": [
+      "\\b(?:Prospek|Order\\s+Pertama|Repeat\\s+Order)\\b"
+    ],
+    "terlarang": []
+  },
+  {
+    "id": "SOP-VISIT-03",
+    "judul": "Klasifikasi catatan",
+    "source_file": "sop_kunjungan.md",
+    "section": "Klasifikasi catatan kunjungan",
+    "severity": "high",
+    "deskripsi": "Catatan wajib diberi kategori yang disepakati.",
+    "wajib_ada": [
+      "\\b(?:closing|follow[_-]?up|harga|kompetitor|tidak[_-]?minat)\\b"
+    ],
+    "terlarang": []
+  },
+  {
+    "id": "SOP-VISIT-04",
+    "judul": "Sinkronisasi laporan",
+    "source_file": "sop_kunjungan.md",
+    "section": "Setelah kunjungan",
+    "severity": "medium",
+    "deskripsi": "Laporan disinkronkan pada hari yang sama atau masuk antrean offline.",
+    "wajib_ada": [
+      "(?:Google\\s+Sheet|sinkron|antrean\\s+offline|mode\\s+offline)"
+    ],
+    "terlarang": []
+  },
+  {
+    "id": "SOP-VISIT-05",
+    "judul": "Kelengkapan foto rak display",
+    "source_file": "sop_kunjungan.md",
+    "section": "Saat kunjungan",
+    "severity": "low",
+    "deskripsi": "Kelengkapan foto tidak bisa diperiksa dari teks; perlu review manusia.",
+    "wajib_ada": [],
+    "terlarang": [],
+    "pertanyaan": "Apakah foto rak display benar-benar diambil dan dilampirkan?"
+  },
+  {
+    "id": "SEC-01",
+    "judul": "Larangan data internal ke AI publik",
+    "source_file": "kebijakan_keamanan.md",
+    "section": "Larangan",
+    "severity": "critical",
+    "deskripsi": "Dilarang mengirim data internal ke layanan AI publik tanpa persetujuan.",
+    "wajib_ada": [],
+    "terlarang": [
+      "(?:kirim|unggah|upload|share)[^.]{0,40}(?:ChatGPT|OpenAI|Claude|Gemini|AI\\s+publik)"
+    ]
+  }
+]

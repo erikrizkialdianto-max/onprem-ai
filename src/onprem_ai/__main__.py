@@ -11,8 +11,10 @@ CLI tunggal: python -m onprem_ai <perintah>
 
 import argparse
 import getpass
+import json
 import os
 import sys
+from pathlib import Path
 
 from onprem_ai import __version__, settings
 
@@ -92,6 +94,32 @@ def cmd_db(args):
     from onprem_ai.db.migrate import main
 
     return main()
+
+
+def cmd_compliance(args):
+    from onprem_ai.compliance import rules as rules_mod
+    from onprem_ai.compliance import service as compliance
+
+    if args.aksi == "rules":
+        aturan = rules_mod.muat_rules()
+        if not aturan:
+            print(f"Belum ada aturan di {settings.COMPLIANCE_RULES_PATH}")
+            return 0
+        print(f"{'id':16s} {'severity':9s} sumber")
+        for r in aturan:
+            print(f"{r['id']:16s} {r.get('severity', 'medium'):9s} {r['source_file']}")
+        return 0
+
+    if args.file:
+        teks = Path(args.file).read_text(encoding="utf-8")
+    elif args.teks:
+        teks = args.teks
+    else:
+        raise SystemExit("Isi --file <path> atau --teks <teks>.")
+
+    hasil = compliance.periksa(teks, args.tier)
+    print(json.dumps(hasil, indent=2, ensure_ascii=False))
+    return 0 if hasil["ringkasan"]["violation"] == 0 else 2
 
 
 def cmd_user(args):
@@ -179,6 +207,20 @@ def bangun_parser():
     s = sub.add_parser("db", help="operasi database")
     s.add_argument("aksi", choices=["migrate"])
     s.set_defaults(func=cmd_db)
+
+    s = sub.add_parser("compliance", help="periksa kepatuhan terhadap SOP")
+    sc = s.add_subparsers(dest="aksi", required=True)
+    sc.add_parser("rules").set_defaults(func=cmd_compliance)
+    c = sc.add_parser("check", help="periksa satu laporan")
+    c.add_argument("--file", help="path laporan (.txt/.md)")
+    c.add_argument("--teks", help="laporan langsung di argumen")
+    c.add_argument(
+        "--tier",
+        choices=["public", "restricted"],
+        default="restricted",
+        help="tier akses untuk memilih aturan (default: restricted)",
+    )
+    c.set_defaults(func=cmd_compliance)
 
     s = sub.add_parser("user", help="kelola akun")
     su = s.add_subparsers(dest="aksi", required=True)

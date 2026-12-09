@@ -46,6 +46,9 @@ MODEL_NLP_PATH = STORAGE_DIR / "models" / "model_nlp.joblib"
 MODEL_RERANK_PATH = STORAGE_DIR / "reranker.joblib"
 AUDIT_FALLBACK = STORAGE_DIR / "audit.jsonl"
 PERTANYAAN_LATIH = DATA_DIR / "pertanyaan_latih.json"
+COMPLIANCE_RULES_PATH = _path(
+    "COMPLIANCE_RULES_PATH", DATA_DIR / "compliance" / "rules.json"
+)
 
 # --- Koneksi & model -------------------------------------------------------
 

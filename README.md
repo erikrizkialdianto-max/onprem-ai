@@ -16,8 +16,8 @@ pengguna.
 
 | | |
 |---|---|
-| Versi | 0.4.1 |
-| Python | 3.11+ (diuji di 3.14.7, Windows) |
+| Versi | 0.5.0 |
+| Python | 3.12+ (diuji di 3.14.7, Windows) |
 | Database | PostgreSQL 15+ |
 | Lisensi | MIT |
 | Status | Dipakai internal; belum ada deployment produksi multi-tenant |
@@ -51,6 +51,9 @@ benar-benar berjalan (latensi 156 ms, bukan mock).
 | Kontrol akses | Tier `public` / `restricted` / `admin`; filter dikirim **di dalam query**, bukan dibuang setelah retrieval |
 | Autentikasi | Sesi Bearer token, password scrypt (N=2^14), rate limit 5 kegagalan login/menit/IP, logout mencabut sesi |
 | Audit | Tabel `audit_event`: pertanyaan, role, hasil, alasan, sumber, skor, latensi |
+| Kepatuhan SOP | Aturan yang disepakati (`data/compliance/rules.json`), temuan bersitasi, status `compliant`/`violation`/`unclear` |
+| Tindak lanjut | Deviasi `open` → `acknowledged` → `resolved` + riwayat follow-up |
+| Persetujuan manusia | Aksi `pending` hanya bisa disetujui admin lain; aksi deterministik dieksekusi dalam transaksi yang sama |
 | Klasifikasi teks | 5 label (`closing`, `follow_up`, `harga`, `kompetitor`, `tidak_minat`), TF-IDF + Logistic Regression |
 | Vector store | numpy (default, tanpa server) atau Qdrant (server/lokal) dengan paritas hasil |
 | Generator opsional | Ollama `qwen2.5:1.5b` — **bukan** default; hasil benchmark lebih buruk dari ekstraktif |
@@ -100,7 +103,7 @@ Detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Instalasi
 
-Prasyarat: Python 3.11+, PostgreSQL 15+ (server, portable, atau container).
+Prasyarat: Python 3.12+, PostgreSQL 15+ (server, portable, atau container).
 
 ```powershell
 git clone https://github.com/erikrizkialdianto-max/onprem-ai.git
@@ -168,6 +171,16 @@ Semua endpoint selain `/health` dan `/auth/login` membutuhkan
 | POST | `/ask` | token | `{pertanyaan, k, mode}` → jawaban + sitasi |
 | POST | `/classify` | token | `{teks}` → label + probabilitas |
 | GET | `/audit?batas=20` | admin | Jejak audit terakhir |
+| POST | `/compliance/check` | token | Periksa laporan terhadap aturan SOP yang terlihat tier user |
+| GET | `/compliance/checks` | token | Riwayat pemeriksaan (admin: semua, lainnya: milik sendiri) |
+| GET | `/compliance/checks/{id}` | token | Detail temuan + laporan |
+| POST | `/deviations` | token | Buka deviasi dari satu temuan |
+| GET | `/deviations` | token | Daftar deviasi |
+| POST | `/deviations/{id}/tindak-lanjut` | pemilik/admin | Ubah status + catat follow-up |
+| POST | `/actions` | token | Usulkan aksi (status `pending`) |
+| GET | `/actions` | token | Daftar aksi |
+| POST | `/actions/{id}/approve` | admin | Setujui aksi (bukan pemohon) |
+| POST | `/actions/{id}/reject` | admin | Tolak aksi |
 
 Contoh:
 
@@ -220,7 +233,7 @@ powershell -File scripts\verify.ps1   # pytest + semua eval + smoke API
 | Answerability (held-out) | `python scripts\eval_answerability_heldout.py` | dijawab **3/5**; ditolak **4/5** |
 | Red-team | `python scripts\eval_redteam.py` | 11/11 |
 | Paritas Qdrant | `python scripts\eval_qdrant.py` | 12/12; filter dokumen lulus |
-| Unit + integrasi | `python -m pytest tests -q` | 40 passed |
+| Unit + integrasi | `python -m pytest tests -q` | 57 passed, 5 di-skip tanpa DB |
 | API end-to-end | `python scripts\smoke_api.py` | 18/18 (butuh server + DB) |
 | Klasifikasi NLP | `python -m onprem_ai train-nlp` | akurasi 72,7% pada data sintetis |
 
@@ -258,6 +271,7 @@ Catatan kejujuran:
 │   ├── api/                # FastAPI: endpoint + dependency auth + halaman demo
 │   ├── auth/               # scrypt, sesi, validasi password
 │   ├── db/                 # koneksi, skema, migrasi, repository
+│   ├── compliance/         # aturan SOP, deviasi, persetujuan manusia
 │   ├── nlp/                # training + inference klasifikasi
 │   └── rag/                # ACL, ingest, retrieval, answerability, Qdrant
 ├── scripts/                # eval, smoke test, build index, verifikasi
@@ -301,6 +315,11 @@ Backup, migrasi, dan checklist rilis: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 5. **Docker belum teruji** di lingkungan ini.
 6. **Generator LLM lokal** (1.5B) belum layak interaktif: ~15 detik/pertanyaan
    dan pernah berhalusinasi satu angka.
+7. **Kepatuhan SOP masih rule-based.** Hanya pola yang disepakati yang
+   diperiksa; parafrase baru bisa lolos. Aturan tanpa pola dikembalikan sebagai
+   `unclear` untuk direview manusia, bukan dianggap patuh.
+8. **Approval baru untuk role `admin`.** Belum ada role approver terpisah, dan
+   aksi di luar `tutup_deviasi` hanya dicatat untuk dieksekusi worker lain.
 
 ---
 

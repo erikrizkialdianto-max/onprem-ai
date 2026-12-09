@@ -16,15 +16,19 @@ Tier TIDAK diambil dari body request. Tier berasal dari role user yang login.
 
 import time
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
+from psycopg import errors as pg_errors
 from pydantic import BaseModel, Field
 
 from onprem_ai import __version__, settings
 from onprem_ai.auth import service as auth
+from onprem_ai.compliance import approval
+from onprem_ai.compliance import service as compliance
 from onprem_ai.db import connection, repository
 from onprem_ai.nlp import model as nlp
 from onprem_ai.rag import acl, answer, generate, store
@@ -94,6 +98,31 @@ class AskBody(BaseModel):
 
 class KlasifikasiBody(BaseModel):
     teks: str = Field(min_length=1, max_length=2000)
+
+
+class ComplianceBody(BaseModel):
+    laporan: str = Field(min_length=20, max_length=20000)
+
+
+class DeviasiBody(BaseModel):
+    finding_id: int = Field(gt=0)
+    owner_email: str = Field(min_length=3, max_length=320)
+    due_date: date | None = None
+
+
+class TindakLanjutBody(BaseModel):
+    catatan: str = Field(min_length=3, max_length=2000)
+    status: Literal["acknowledged", "resolved"]
+
+
+class AksiBody(BaseModel):
+    action_type: str = Field(min_length=3, max_length=100)
+    payload: dict = Field(default_factory=dict)
+    reason: str = Field(min_length=3, max_length=1000)
+
+
+class KeputusanBody(BaseModel):
+    note: str = Field(min_length=3, max_length=1000)
 
 
 # --- Autentikasi -----------------------------------------------------------
@@ -281,3 +310,236 @@ def audit_terakhir(batas: int = 20, user=Depends(hanya_admin)):
             for b in baris
         ],
     }
+
+
+# --- Kepatuhan SOP ---------------------------------------------------------
+
+
+def _boleh_lihat_check(cek, user):
+    return user["role"] == "admin" or cek["user_email"] == user["email"]
+
+
+@app.post("/compliance/check")
+def compliance_check(body: ComplianceBody, user=Depends(pengguna_sekarang)):
+    """Periksa satu laporan terhadap aturan SOP yang disetujui manusia."""
+    acl.set_tier_map(repository.dokumen_tier())
+    mulai = time.perf_counter()
+    hasil = compliance.periksa(body.laporan, user["tier"])
+    latensi = int((time.perf_counter() - mulai) * 1000)
+    simpan = repository.simpan_compliance_check(
+        user_email=user["email"],
+        role=user["role"],
+        laporan=body.laporan,
+        engine="rule",
+        temuan=hasil["temuan"],
+        latency_ms=latensi,
+    )
+    hasil["temuan"] = simpan["temuan"]
+    hasil["check_id"] = simpan["id"]
+    hasil["ts"] = simpan["ts"]
+    hasil["latency_ms"] = latensi
+    if not hasil["jumlah_aturan"]:
+        hasil["catatan"] = (
+            "Tidak ada aturan yang boleh diakses tier ini. "
+            "Pastikan rules.json dan tabel document sudah diisi."
+        )
+    return {"ok": True, **hasil}
+
+
+@app.get("/compliance/checks")
+def compliance_checks(batas: int = 20, user=Depends(pengguna_sekarang)):
+    batas = max(1, min(batas, 100))
+    email = None if user["role"] == "admin" else user["email"]
+    baris = repository.daftar_compliance_checks(batas, email)
+    return {
+        "ok": True,
+        "jumlah": len(baris),
+        "pemeriksaan": [
+            {
+                "id": b["id"],
+                "waktu": b["ts"],
+                "pengguna": b["user_email"],
+                "role": b["role"],
+                "engine": b["engine"],
+                "jumlah_temuan": b["jumlah_temuan"],
+                "ms": b["latency_ms"],
+            }
+            for b in baris
+        ],
+    }
+
+
+@app.get("/compliance/checks/{check_id}")
+def compliance_detail(check_id: int, user=Depends(pengguna_sekarang)):
+    cek = repository.ambil_compliance_check(check_id)
+    if not cek:
+        raise HTTPException(status_code=404, detail="Pemeriksaan tidak ditemukan.")
+    if not _boleh_lihat_check(cek, user):
+        raise HTTPException(
+            status_code=403,
+            detail="Tidak boleh melihat pemeriksaan ini.",
+        )
+    temuan = repository.ambil_findings(check_id)
+    return {
+        "ok": True,
+        "id": cek["id"],
+        "waktu": cek["ts"],
+        "pengguna": cek["user_email"],
+        "engine": cek["engine"],
+        "laporan": cek["laporan"],
+        "temuan": temuan,
+    }
+
+
+@app.post("/deviations")
+def buat_deviasi(body: DeviasiBody, user=Depends(pengguna_sekarang)):
+    finding = repository.ambil_finding(body.finding_id)
+    if not finding:
+        raise HTTPException(status_code=404, detail="Temuan tidak ditemukan.")
+    tier_boleh = acl.tier_terlihat(user["tier"])
+    if acl.tier_dokumen(finding["source_file"]) not in tier_boleh:
+        raise HTTPException(
+            status_code=403,
+            detail="Tidak boleh membuat deviasi dari temuan ini.",
+        )
+    email = body.owner_email.strip().lower()
+    if not auth.EMAIL_RE.match(email):
+        raise HTTPException(status_code=400, detail="Format email pemilik tidak valid.")
+    if user["role"] != "admin" and email != user["email"].lower():
+        raise HTTPException(
+            status_code=403,
+            detail="Hanya admin yang boleh menugaskan deviasi ke pengguna lain.",
+        )
+    try:
+        dev = repository.buat_deviasi(
+            body.finding_id, email, body.due_date, user["email"]
+        )
+    except pg_errors.UniqueViolation as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="Temuan ini sudah memiliki deviasi.",
+        ) from exc
+    return {"ok": True, "deviasi": dev}
+
+
+@app.get("/deviations")
+def daftar_deviasi(
+    status: Literal["open", "acknowledged", "resolved"] | None = None,
+    user=Depends(pengguna_sekarang),
+):
+    email = None if user["role"] == "admin" else user["email"]
+    baris = repository.daftar_deviasi(status, email)
+    return {
+        "ok": True,
+        "jumlah": len(baris),
+        "deviasi": [
+            {
+                "id": b["id"],
+                "finding_id": b["finding_id"],
+                "rule_id": b["rule_id"],
+                "severity": b["severity"],
+                "source_file": b["source_file"],
+                "section": b["section_title"],
+                "owner": b["owner_email"],
+                "status": b["status"],
+                "due_date": b["due_date"],
+                "created_at": b["created_at"],
+                "resolved_at": b["resolved_at"],
+            }
+            for b in baris
+        ],
+    }
+
+
+@app.post("/deviations/{deviasi_id}/tindak-lanjut")
+def tindak_lanjut(
+    deviasi_id: int,
+    body: TindakLanjutBody,
+    user=Depends(pengguna_sekarang),
+):
+    dev = repository.ambil_deviasi(deviasi_id)
+    if not dev:
+        raise HTTPException(status_code=404, detail="Deviasi tidak ditemukan.")
+    boleh, alasan = approval.boleh_menindaklanjuti(dev, user)
+    if not boleh:
+        raise HTTPException(status_code=403, detail=alasan)
+    if body.status == "resolved":
+        boleh_tutup, alasan_tutup = approval.boleh_menutup_langsung(user)
+        if not boleh_tutup:
+            raise HTTPException(status_code=403, detail=alasan_tutup)
+    try:
+        hasil = repository.tindak_lanjut_deviasi(
+            deviasi_id, body.catatan, body.status, user["email"]
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"ok": True, "deviasi": hasil}
+
+
+# --- Aksi dengan persetujuan manusia --------------------------------------
+
+
+@app.post("/actions")
+def ajukan_aksi(body: AksiBody, user=Depends(pengguna_sekarang)):
+    if body.action_type == "tutup_deviasi":
+        deviasi_id = body.payload.get("deviation_id")
+        if not isinstance(deviasi_id, int):
+            raise HTTPException(
+                status_code=400,
+                detail="payload.deviation_id wajib berupa integer.",
+            )
+        dev = repository.ambil_deviasi(deviasi_id)
+        if not dev:
+            raise HTTPException(status_code=404, detail="Deviasi tidak ditemukan.")
+        tier_boleh = acl.tier_terlihat(user["tier"])
+        if acl.tier_dokumen(dev["source_file"]) not in tier_boleh:
+            raise HTTPException(
+                status_code=403,
+                detail="Tidak boleh mengusulkan aksi untuk deviasi ini.",
+            )
+        if dev["status"] == "resolved":
+            raise HTTPException(status_code=409, detail="Deviasi sudah resolved.")
+        boleh, alasan = approval.boleh_menindaklanjuti(dev, user)
+        if not boleh:
+            raise HTTPException(status_code=403, detail=alasan)
+    aksi = repository.buat_action_request(
+        user["email"], body.action_type, body.payload, body.reason
+    )
+    return {"ok": True, "aksi": aksi}
+
+
+@app.get("/actions")
+def daftar_aksi(
+    status: Literal["pending", "approved", "rejected"] | None = None,
+    user=Depends(pengguna_sekarang),
+):
+    email = None if user["role"] == "admin" else user["email"]
+    baris = repository.daftar_action_requests(status, email)
+    return {"ok": True, "jumlah": len(baris), "aksi": baris}
+
+
+def _putuskan(action_id, decision, body, user):
+    try:
+        hasil = repository.putuskan_action_request(action_id, decision, user, body.note)
+    except ValueError as exc:
+        pesan = str(exc)
+        if "pending" in pesan:
+            kode = 409
+        elif "pemohon" in pesan or "admin" in pesan:
+            kode = 403
+        else:
+            kode = 400
+        raise HTTPException(status_code=kode, detail=pesan) from exc
+    if not hasil:
+        raise HTTPException(status_code=404, detail="Aksi tidak ditemukan.")
+    return {"ok": True, "aksi": hasil}
+
+
+@app.post("/actions/{action_id}/approve")
+def setujui_aksi(action_id: int, body: KeputusanBody, user=Depends(hanya_admin)):
+    return _putuskan(action_id, "approved", body, user)
+
+
+@app.post("/actions/{action_id}/reject")
+def tolak_aksi(action_id: int, body: KeputusanBody, user=Depends(hanya_admin)):
+    return _putuskan(action_id, "rejected", body, user)

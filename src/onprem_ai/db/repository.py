@@ -2,6 +2,9 @@
 
 from datetime import datetime
 
+from psycopg.types.json import Jsonb
+
+from onprem_ai.compliance import approval
 from onprem_ai.db.connection import koneksi
 
 # --- Dokumen & ACL ---------------------------------------------------------
@@ -209,3 +212,322 @@ def hapus_audit_lama(sebelum: datetime):
         return conn.execute(
             "DELETE FROM audit_event WHERE ts < %s", (sebelum,)
         ).rowcount
+
+
+# --- Kepatuhan -------------------------------------------------------------
+
+
+def simpan_compliance_check(
+    user_email,
+    role,
+    laporan,
+    engine,
+    temuan,
+    latency_ms=None,
+    channel="api",
+):
+    """Simpan satu pemeriksaan + temuannya. Kembalikan id dan temuan ber-id."""
+    with koneksi() as conn:
+        cek = conn.execute(
+            """
+            INSERT INTO compliance_check
+                (user_email, role, laporan, engine, jumlah_temuan,
+                 latency_ms, channel)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            RETURNING id, ts
+            """,
+            (
+                user_email,
+                role,
+                (laporan or "")[:20000],
+                engine,
+                len(temuan),
+                latency_ms,
+                channel,
+            ),
+        ).fetchone()
+        hasil = []
+        for t in temuan:
+            baris = conn.execute(
+                """
+                INSERT INTO compliance_finding
+                    (check_id, rule_id, status, severity, source_file,
+                     section_title, evidence, reason)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id
+                """,
+                (
+                    cek["id"],
+                    t["rule_id"],
+                    t["status"],
+                    t["severity"],
+                    t.get("source_file"),
+                    t.get("section_title"),
+                    t.get("evidence"),
+                    t.get("reason"),
+                ),
+            ).fetchone()
+            hasil.append({**t, "id": baris["id"]})
+        return {"id": cek["id"], "ts": cek["ts"], "temuan": hasil}
+
+
+def daftar_compliance_checks(batas=20, user_email=None):
+    with koneksi() as conn:
+        return conn.execute(
+            """
+            SELECT id, ts, user_email, role, engine, jumlah_temuan, latency_ms
+            FROM compliance_check
+            WHERE (%s::text IS NULL OR user_email = %s)
+            ORDER BY id DESC LIMIT %s
+            """,
+            (user_email, user_email, batas),
+        ).fetchall()
+
+
+def ambil_compliance_check(check_id):
+    with koneksi() as conn:
+        return conn.execute(
+            "SELECT * FROM compliance_check WHERE id = %s", (check_id,)
+        ).fetchone()
+
+
+def ambil_findings(check_id):
+    with koneksi() as conn:
+        return conn.execute(
+            """
+            SELECT id, check_id, rule_id, status, severity, source_file,
+                   section_title, evidence, reason, created_at
+            FROM compliance_finding
+            WHERE check_id = %s
+            ORDER BY id
+            """,
+            (check_id,),
+        ).fetchall()
+
+
+def ambil_finding(finding_id):
+    with koneksi() as conn:
+        return conn.execute(
+            "SELECT * FROM compliance_finding WHERE id = %s", (finding_id,)
+        ).fetchone()
+
+
+# --- Deviasi & tindak lanjut ----------------------------------------------
+
+
+def buat_deviasi(finding_id, owner_email, due_date=None, created_by=None):
+    with koneksi() as conn:
+        return conn.execute(
+            """
+            INSERT INTO deviation (finding_id, owner_email, due_date, created_by)
+            VALUES (%s, %s, %s, %s)
+            RETURNING *
+            """,
+            (finding_id, owner_email.lower(), due_date, created_by),
+        ).fetchone()
+
+
+def ambil_deviasi(deviasi_id):
+    with koneksi() as conn:
+        return conn.execute(
+            """
+            SELECT d.*, f.rule_id, f.severity, f.source_file, f.section_title
+            FROM deviation d
+            JOIN compliance_finding f ON f.id = d.finding_id
+            WHERE d.id = %s
+            """,
+            (deviasi_id,),
+        ).fetchone()
+
+
+def daftar_deviasi(status=None, owner_email=None):
+    with koneksi() as conn:
+        return conn.execute(
+            """
+            SELECT d.*, f.rule_id, f.severity, f.source_file, f.section_title
+            FROM deviation d
+            JOIN compliance_finding f ON f.id = d.finding_id
+            WHERE (%s::text IS NULL OR d.status = %s)
+              AND (%s::text IS NULL OR d.owner_email = %s)
+            ORDER BY d.id DESC LIMIT 100
+            """,
+            (status, status, owner_email, owner_email),
+        ).fetchall()
+
+
+def tindak_lanjut_deviasi(deviasi_id, catatan, status_baru, author_email):
+    """Ubah status deviasi + catat follow-up dalam satu transaksi."""
+    with koneksi() as conn:
+        dev = conn.execute(
+            "SELECT * FROM deviation WHERE id = %s FOR UPDATE", (deviasi_id,)
+        ).fetchone()
+        if not dev:
+            return None
+        boleh, alasan = approval.transisi_deviasi(dev["status"], status_baru)
+        if not boleh:
+            raise ValueError(alasan)
+        status_lama = dev["status"]
+        baris = conn.execute(
+            """
+            UPDATE deviation
+            SET status = %s,
+                resolved_at = CASE
+                    WHEN %s = 'resolved' THEN now()
+                    ELSE resolved_at
+                END,
+                resolution_note = CASE
+                    WHEN %s = 'resolved' THEN %s
+                    ELSE resolution_note
+                END
+            WHERE id = %s
+            RETURNING *
+            """,
+            (status_baru, status_baru, status_baru, catatan, deviasi_id),
+        ).fetchone()
+        conn.execute(
+            """
+            INSERT INTO deviation_follow_up
+                (deviation_id, author_email, note, status_from, status_to)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (deviasi_id, author_email, catatan, status_lama, status_baru),
+        )
+        return baris
+
+
+# --- Aksi dengan persetujuan manusia --------------------------------------
+
+
+def buat_action_request(requested_by, action_type, payload, reason):
+    with koneksi() as conn:
+        return conn.execute(
+            """
+            INSERT INTO action_request (requested_by, action_type, payload, reason)
+            VALUES (%s, %s, %s, %s)
+            RETURNING *
+            """,
+            (requested_by, action_type, Jsonb(payload or {}), reason),
+        ).fetchone()
+
+
+def daftar_action_requests(status=None, requested_by=None):
+    with koneksi() as conn:
+        return conn.execute(
+            """
+            SELECT *
+            FROM action_request
+            WHERE (%s::text IS NULL OR status = %s)
+              AND (%s::text IS NULL OR requested_by = %s)
+            ORDER BY id DESC LIMIT 100
+            """,
+            (status, status, requested_by, requested_by),
+        ).fetchall()
+
+
+def ambil_action_request(action_id):
+    with koneksi() as conn:
+        return conn.execute(
+            "SELECT * FROM action_request WHERE id = %s", (action_id,)
+        ).fetchone()
+
+
+def putuskan_action_request(action_id, decision, aktor, note):
+    """Setujui/tolak aksi. Aksi deterministik dieksekusi di transaksi sama."""
+    if decision not in ("approved", "rejected"):
+        raise ValueError("keputusan harus 'approved' atau 'rejected'")
+    with koneksi() as conn:
+        aksi = conn.execute(
+            "SELECT * FROM action_request WHERE id = %s FOR UPDATE", (action_id,)
+        ).fetchone()
+        if not aksi:
+            return None
+        boleh, alasan = approval.boleh_memutuskan(aksi, aktor)
+        if not boleh:
+            raise ValueError(alasan)
+
+        conn.execute(
+            """
+            UPDATE action_request
+            SET status = %s,
+                decided_by = %s,
+                decided_at = now(),
+                decision_note = %s
+            WHERE id = %s
+            """,
+            (decision, (aktor or {}).get("email"), note, action_id),
+        )
+        conn.execute(
+            """
+            INSERT INTO approval_event
+                (action_id, actor_email, actor_role, decision, note)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (
+                action_id,
+                (aktor or {}).get("email"),
+                (aktor or {}).get("role"),
+                decision,
+                note,
+            ),
+        )
+        eksekusi = None
+        if decision == "approved" and approval.aksi_deterministik(aksi["action_type"]):
+            eksekusi = _eksekusi_aksi(conn, aksi, aktor, note)
+        hasil = conn.execute(
+            "SELECT * FROM action_request WHERE id = %s", (action_id,)
+        ).fetchone()
+        return {**hasil, "eksekusi": eksekusi}
+
+
+def _eksekusi_aksi(conn, aksi, aktor, note):
+    """Eksekusi aksi deterministik yang sudah disetujui. Raise = rollback."""
+    if aksi["action_type"] != "tutup_deviasi":
+        return None
+    payload = aksi.get("payload") or {}
+    deviasi_id = payload.get("deviation_id")
+    if not isinstance(deviasi_id, int):
+        raise ValueError("payload.deviation_id wajib berupa integer")
+
+    dev = conn.execute(
+        "SELECT * FROM deviation WHERE id = %s FOR UPDATE", (deviasi_id,)
+    ).fetchone()
+    if not dev:
+        raise ValueError(f"deviasi {deviasi_id} tidak ditemukan")
+
+    if dev["status"] != "resolved":
+        conn.execute(
+            """
+            UPDATE deviation
+            SET status = 'resolved',
+                resolved_at = now(),
+                resolution_note = %s
+            WHERE id = %s
+            """,
+            (f"Ditutup lewat persetujuan aksi #{aksi['id']}: {note}", deviasi_id),
+        )
+        conn.execute(
+            """
+            INSERT INTO deviation_follow_up
+                (deviation_id, author_email, note, status_from, status_to)
+            VALUES (%s, %s, %s, %s, 'resolved')
+            """,
+            (
+                deviasi_id,
+                f"system:approval:{(aktor or {}).get('email')}",
+                f"Aksi #{aksi['id']} disetujui: {note}",
+                dev["status"],
+            ),
+        )
+    conn.execute(
+        """
+        UPDATE action_request
+        SET executed_at = now(), execution_note = %s
+        WHERE id = %s
+        """,
+        (f"deviasi {deviasi_id} ditutup", aksi["id"]),
+    )
+    return {
+        "action_type": aksi["action_type"],
+        "deviation_id": deviasi_id,
+        "status": "executed",
+    }
