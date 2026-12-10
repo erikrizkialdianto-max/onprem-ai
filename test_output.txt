@@ -7,8 +7,8 @@ ______________ test_berapa_lama_dijawab_dengan_batas_kualitatif _______________
         konteks = "Data lokal di browser bertahan sampai cache dibersihkan."
 >       assert a.periksa("Berapa lama data lokal di browser bertahan?", [konteks]) is None
 E       AssertionError: assert 'konteks tidak memuat bukti durasi (angka atau batas waktu)' is None
-E        +  where 'konteks tidak memuat bukti durasi (angka atau batas waktu)' = <function periksa at 0x00000218897819B0>('Berapa lama data lokal di browser bertahan?', ['Data lokal di browser bertahan sampai cache dibersihkan.'])
-E        +    where <function periksa at 0x00000218897819B0> = a.periksa
+E        +  where 'konteks tidak memuat bukti durasi (angka atau batas waktu)' = <function periksa at 0x000001D5207799B0>('Berapa lama data lokal di browser bertahan?', ['Data lokal di browser bertahan sampai cache dibersihkan.'])
+E        +    where <function periksa at 0x000001D5207799B0> = a.periksa
 
 tests\test_answerability.py:8: AssertionError
 _____________________ test_durasi_berangka_tetap_diterima _____________________
@@ -17,8 +17,8 @@ _____________________ test_durasi_berangka_tetap_diterima _____________________
         konteks = "Uji lapangan dilakukan selama 90 hari."
 >       assert a.periksa("Berapa lama pengujian produk?", [konteks]) is None
 E       AssertionError: assert 'konteks tidak memuat bukti durasi (angka atau batas waktu)' is None
-E        +  where 'konteks tidak memuat bukti durasi (angka atau batas waktu)' = <function periksa at 0x00000218897819B0>('Berapa lama pengujian produk?', ['Uji lapangan dilakukan selama 90 hari.'])
-E        +    where <function periksa at 0x00000218897819B0> = a.periksa
+E        +  where 'konteks tidak memuat bukti durasi (angka atau batas waktu)' = <function periksa at 0x000001D5207799B0>('Berapa lama pengujian produk?', ['Uji lapangan dilakukan selama 90 hari.'])
+E        +    where <function periksa at 0x000001D5207799B0> = a.periksa
 
 tests\test_answerability.py:25: AssertionError
 ________________ test_durasi_berangka_tanpa_subjek_tetap_lolos ________________
@@ -28,12 +28,12 @@ ________________ test_durasi_berangka_tanpa_subjek_tetap_lolos ________________
         konteks = "Setiap produk baru wajib melewati uji lapangan selama 90 hari."
 >       assert a.periksa("Berapa lama garansi produk?", [konteks]) is None
 E       AssertionError: assert 'konteks tidak memuat bukti durasi (angka atau batas waktu)' is None
-E        +  where 'konteks tidak memuat bukti durasi (angka atau batas waktu)' = <function periksa at 0x00000218897819B0>('Berapa lama garansi produk?', ['Setiap produk baru wajib melewati uji lapangan selama 90 hari.'])
-E        +    where <function periksa at 0x00000218897819B0> = a.periksa
+E        +  where 'konteks tidak memuat bukti durasi (angka atau batas waktu)' = <function periksa at 0x000001D5207799B0>('Berapa lama garansi produk?', ['Setiap produk baru wajib melewati uji lapangan selama 90 hari.'])
+E        +    where <function periksa at 0x000001D5207799B0> = a.periksa
 
 tests\test_answerability.py:31: AssertionError
 =========================== short test summary info ===========================
 FAILED tests/test_answerability.py::test_berapa_lama_dijawab_dengan_batas_kualitatif
 FAILED tests/test_answerability.py::test_durasi_berangka_tetap_diterima - Ass...
 FAILED tests/test_answerability.py::test_durasi_berangka_tanpa_subjek_tetap_lolos
-3 failed, 122 passed in 28.15s
+3 failed, 122 passed in 29.05s

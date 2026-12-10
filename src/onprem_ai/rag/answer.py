@@ -53,9 +53,12 @@ def ask(
 
     def selesai(hasil, outcome, reason=None):
         hasil["latency_ms"] = int((time.perf_counter() - mulai) * 1000)
+        # E.16: Redaksi pertanyaan sebelum dicatat ke audit, supaya token/kredensial
+        # yang disematkan pengguna tidak menyimpel ke log/ tabel audit.
+        pertanyaan_terdaksi, _ = acl.redaksi(pertanyaan)
         if catat_audit:
             audit.catat(
-                question=pertanyaan,
+                question=pertanyaan_terdaksi,
                 outcome=outcome,
                 user_email=email,
                 role=role,

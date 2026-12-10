@@ -19,7 +19,7 @@ import urllib.error
 import urllib.request
 
 from onprem_ai import audit, settings
-from onprem_ai.rag import acl
+from onprem_ai.rag import acl, answerability
 from onprem_ai.rag.retrieval import _tidak_ditemukan, retrieve
 
 OLLAMA_URL = settings.OLLAMA_URL
@@ -202,8 +202,11 @@ def _susun_sitasi(hasil):
 
 
 def _catat_audit(pertanyaan, pengguna, channel, outcome, reason, sitasi, skor, mulai):
+    # E.16: Redaksi pertanyaan sebelum dicatat ke audit, supaya token/kredensial
+    # yang disematkan pengguna tidak menyimpel ke log/ tabel audit.
+    pertanyaan_terdaksi, _ = acl.redaksi(pertanyaan)
     audit.catat(
-        question=pertanyaan,
+        question=pertanyaan_terdaksi,
         outcome=outcome,
         user_email=(pengguna or {}).get("email"),
         role=(pengguna or {}).get("role"),
@@ -257,6 +260,12 @@ def jawab_llm(
 
     if alasan:
         _catat_audit(pertanyaan, pengguna, channel, "not_found", alasan, [], 0, mulai)
+        return _tolak(mulai)
+
+    # Gerbang answerability: tolak jika question subjektif durasi tidak punya bukti di konteks
+    alasan_abaikan = answerability.periksa(pertanyaan, [_susun_konteks(hasil)])
+    if alasan_abaikan:
+        _catat_audit(pertanyaan, pengguna, channel, "not_answerability", alasan_abaikan, [], 0, mulai)
         return _tolak(mulai)
 
     data = _panggil_ollama(
