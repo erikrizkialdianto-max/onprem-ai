@@ -57,6 +57,24 @@ Belum ada unit systemd yang diuji; contoh di atas adalah target operasional.
 Tanpa langkah 2, dokumen baru **tidak terdaftar** dan otomatis dianggap
 `restricted` (fail-closed).
 
+### Mengubah tier tanpa re-ingest
+
+Untuk memindahkan dokumen yang sudah ter-ingest (mis. `public`  `restricted`),
+tidak perlu membangun ulang embedding:
+
+```powershell
+# login sebagai admin, lalu:
+curl -X PATCH http://127.0.0.1:8788/documents/produk.md/tier `
+  -H "Authorization: Bearer <token>" `
+  -H "Content-Type: application/json" `
+  -d '{"tier":"restricted"}'
+```
+
+Endpoint memperbarui `document.access_tier` lebih dulu, lalu payload Qdrant
+untuk semua chunk dokumen itu, dan mencatat riwayat di `document_tier_change`.
+Kalau sinkronisasi Qdrant gagal, respons 503 dan jawaban tetap fail-closed
+lewat veto akhir PostgreSQL; ulangi `PATCH` untuk menyinkronkan.
+
 ## Backup dan restore
 
 ```powershell

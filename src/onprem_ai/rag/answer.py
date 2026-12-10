@@ -78,7 +78,13 @@ def ask(
         )
 
     try:
-        hasil = jawab(pertanyaan, k=k, backend="qdrant", user_tier=tier)
+        hasil = jawab(
+            pertanyaan,
+            k=k,
+            backend="qdrant",
+            user_tier=tier,
+            veto=acl.veto_akhir,
+        )
     except RuntimeError as exc:
         # Infrastruktur belum siap: jangan menyamar sebagai "tidak ditemukan".
         raise RuntimeError(str(exc)) from exc

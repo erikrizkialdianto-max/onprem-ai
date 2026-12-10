@@ -141,6 +141,45 @@ def main():
         f"{sorted(sumber_staf)}",
     )
 
+    # --- Sinkronisasi tier (admin) ----------------------------------------
+    status, _ = panggil(
+        "PATCH",
+        "/documents/produk.md/tier",
+        {"tier": "public"},
+        token=token.get("publik"),
+    )
+    cek("PATCH tier ditolak untuk non-admin", status == 403, f"HTTP {status}")
+
+    status, ubah = panggil(
+        "PATCH",
+        "/documents/produk.md/tier",
+        {"tier": "public"},
+        token=token.get("admin"),
+    )
+    cek(
+        "admin menyinkronkan tier tanpa re-ingest",
+        status == 200
+        and ubah.get("tier") == "public"
+        and ubah.get("titik_qdrant", 0) >= 1,
+        f"HTTP {status} titik={ubah.get('titik_qdrant')}",
+    )
+
+    status, _ = panggil(
+        "PATCH",
+        "/documents/tidak-ada.md/tier",
+        {"tier": "public"},
+        token=token.get("admin"),
+    )
+    cek("PATCH tier dokumen tak dikenal -> 404", status == 404, f"HTTP {status}")
+
+    status, _ = panggil(
+        "PATCH",
+        "/documents/produk.md/tier",
+        {"tier": "rahasia"},
+        token=token.get("admin"),
+    )
+    cek("PATCH tier tidak sah ditolak", status == 422, f"HTTP {status}")
+
     # --- ACL pada /ask -----------------------------------------------------
     status, jawab_publik = panggil(
         "POST", "/ask", {"pertanyaan": PERTANYAAN_RESTRICTED}, token=token.get("publik")

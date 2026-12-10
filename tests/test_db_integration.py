@@ -12,6 +12,7 @@ import pytest
 from onprem_ai import settings
 from onprem_ai.auth import service
 from onprem_ai.db import connection, repository
+from onprem_ai.rag import acl
 
 pytestmark = pytest.mark.integration
 
@@ -87,6 +88,33 @@ def test_rate_limit_login_disimpan_di_database():
         assert repository.jumlah_gagal_login(ip, 60) == 0
     finally:
         repository.hapus_gagal_login(ip)
+
+
+def test_ubah_tier_dan_veto_akhir_membaca_postgres():
+    """Tier di PostgreSQL berlaku tanpa re-ingest Qdrant."""
+    sumber = f"uji-vevo-{uuid.uuid4().hex[:8]}.md"
+    repository.simpan_dokumen(sumber, "Uji Veto", "public", "tim-uji", "internal")
+    try:
+        assert acl.veto_akhir({sumber}, acl.PUBLIC) is None
+
+        hasil = repository.ubah_tier_dokumen(sumber, "restricted")
+        assert hasil["tier_lama"] == "public"
+        assert hasil["tier_baru"] == "restricted"
+        assert repository.tier_dokumen_untuk([sumber])[sumber] == "restricted"
+
+        alasan = acl.veto_akhir({sumber}, acl.PUBLIC)
+        assert "menolak" in alasan
+        assert acl.veto_akhir({sumber}, acl.RESTRICTED) is None
+    finally:
+        with connection.koneksi() as conn:
+            conn.execute("DELETE FROM document WHERE source_file = %s", (sumber,))
+            conn.execute(
+                "DELETE FROM document_tier_change WHERE source_file = %s", (sumber,)
+            )
+
+
+def test_ubah_tier_dokumen_tidak_dikenal():
+    assert repository.ubah_tier_dokumen("tidak-ada-di-db.md", "public") is None
 
 
 def test_audit_tersimpan_dan_terbaca():

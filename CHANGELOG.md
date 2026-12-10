@@ -3,6 +3,54 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan
 [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.8.0] - 2026-12-10
+
+### Ditambahkan
+
+- `PATCH /documents/{id}/tier` (admin): ubah tier satu dokumen **tanpa
+  re-ingest**. PostgreSQL diperbarui lebih dulu, lalu payload `access_tier`
+  di Qdrant disinkronkan lewat filter `source_file`.
+- Tabel `document_tier_change`: riwayat tier lama -> baru, siapa yang mengubah,
+  dan berapa titik Qdrant yang ikut berubah.
+- **Veto akhir PostgreSQL** di jalur jawaban. Tepat sebelum jawaban disusun,
+  sumber yang akan dipakai dicek ulang ke tabel `document`. Dokumen tak
+  terdaftar, tier yang tidak diizinkan, atau query yang gagal membuat jawaban
+  ditolak (fail-closed), sehingga payload Qdrant yang tertinggal tidak bisa
+  meloloskan dokumen.
+- Uji `tests/test_veto_akhir.py` (tanpa database) dan uji integrasi
+  `test_ubah_tier_dan_veto_akhir_membaca_postgres`.
+- Skenario red-team `DRIFT-1`: tier diubah di PostgreSQL tanpa menyentuh
+  Qdrant; user public harus ditolak, lalu jawaban pulih setelah tier
+  dikembalikan.
+
+### Diubah
+
+- Jalur ekstraktif (`answer.ask`) dan LLM (`generate.jawab_llm`,
+  `generate.alirkan_llm`) sama-sama memakai veto akhir. Pada mode LLM, veto
+  berjalan sebelum model menulis token pertama.
+- `smoke_api.py` menguji PATCH tier: non-admin 403, admin 200 + jumlah titik,
+  dokumen tak dikenal 404, tier tidak sah 422.
+- Job CI `Docker compose end-to-end` menjalankan red-team terhadap
+  PostgreSQL + Qdrant nyata, termasuk skenario drift tier.
+
+### Dicoba dan tidak dipakai
+
+- Cross-encoder ONNX `Xenova/bge-reranker-base` (quantized) sebagai gerbang
+  answerability. Pada 23 pertanyaan, skor kelas jawaban dan penolakan
+  tumpang tindih; tidak ada ambang yang memisahkan. Held-out "Berapa lama
+  garansi produk?" justru mendapat skor +3,526, sedangkan jawaban sah
+  "Mengapa disk harus dienkripsi?" -5,878. Model tidak diintegrasikan dan
+  `onnxruntime` tidak menjadi dependensi. Detail dan cara reproduksi:
+  `docs/ONNX_ANSWERABILITY.md`.
+
+### Hasil terukur (lokal, 2026-12-10)
+
+- `python -m pytest tests -q`: **83 lulus** dengan PostgreSQL (74 unit +
+  9 integrasi).
+- `python scripts/smoke_api.py`: **25/25 lulus**.
+- `python scripts/eval_redteam.py`: **12/12 lulus**, termasuk `DRIFT-1`
+  (`ditolak=True`, lalu `dipulihkan=True`).
+
 ## [0.7.0] - 2026-12-09
 
 ### Ditambahkan
@@ -17,6 +65,8 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan
   dijalankan, bukan hanya divalidasi YAML.
 - Uji unit `tests/test_streaming.py` (penolakan, event, sensor rahasia,
   kegagalan Ollama).
+- GIF demo di `docs/assets/demo-flow.gif`, direkam dari server lokal: ACL,
+  pemeriksaan SOP, deviasi, dan penolakan persetujuan sendiri.
 
 ### Diubah
 

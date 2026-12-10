@@ -18,11 +18,17 @@ pengguna.
 
 | | |
 |---|---|
-| Versi | 0.7.0 |
+| Versi | 0.8.0 |
 | Python | 3.12+ (diuji di 3.14.7, Windows) |
 | Database | PostgreSQL 15+ |
 | Lisensi | MIT |
 | Status | Pilot internal; belum ada deployment produksi multi-tenant |
+
+![Demo nyata dari server lokal: akun publik ditolak, admin dijawab, lalu alur kepatuhan menolak persetujuan sendiri](docs/assets/demo-flow.gif)
+
+*Direkam dari server lokal yang benar-benar berjalan (bukan mock): perbandingan
+ACL, pemeriksaan SOP, pembuatan deviasi, lalu `403` saat pemohon mencoba
+menyetujui aksinya sendiri.*
 
 ---
 
@@ -67,6 +73,8 @@ tugas, bukan sekadar teks di dokumentasi.
 | Vector store | numpy (default, tanpa server) atau Qdrant (server/lokal) dengan paritas hasil |
 | Generator opsional | Ollama `qwen2.5:1.5b` - **bukan** default; hasil benchmark lebih buruk dari ekstraktif |
 | Streaming LLM | `POST /ask/stream` (SSE: `meta` → `delta` → `selesai`); lihat `docs/STREAMING.md` |
+| Sinkronisasi tier | `PATCH /documents/{id}/tier` (admin): ubah PostgreSQL lalu payload Qdrant, tanpa re-embedding |
+| Veto akhir | Sebelum menjawab, sumber dicek ulang ke PostgreSQL; payload Qdrant yang tertinggal tidak bisa meloloskan dokumen |
 
 ---
 
@@ -215,6 +223,7 @@ Semua endpoint selain `/health` dan `/auth/login` membutuhkan
 | POST | `/auth/logout` | token | Cabut sesi aktif |
 | GET | `/auth/me` | token | Email, role, tier, expiry |
 | GET | `/documents` | token | Dokumen yang boleh dilihat tier user |
+| PATCH | `/documents/{id}/tier` | admin | `{tier}`  ubah tier di PostgreSQL + payload Qdrant tanpa re-ingest |
 | POST | `/ask` | token | `{pertanyaan, k, mode}` → jawaban + sitasi |
 | POST | `/ask/stream` | token | Mode `llm` sebagai SSE: `meta`, `delta`, `selesai` |
 | POST | `/classify` | token | `{teks}` → label + probabilitas |
@@ -257,6 +266,7 @@ Referensi lengkap (skema request/response, kode error): [docs/API.md](docs/API.m
 | Tier tidak bisa dipalsukan | Tier diambil dari `role` akun yang login. `user_tier` di body ditolak **400**. |
 | Fail-closed | Dokumen tanpa metadata tier dianggap `restricted`. |
 | Filter di sumber | Qdrant menerima filter tier di dalam query; dokumen terlarang tidak pernah masuk kandidat. |
+| Veto akhir | Tepat sebelum jawaban disusun, tier sumber dicek ulang ke PostgreSQL. Query gagal atau dokumen tak terdaftar = tolak. |
 | Password | scrypt N=2^14, r=8, p=1; panjang minimum 10; perbandingan constant-time. |
 | Sesi | Token acak 32 byte, disimpan sebagai hash, TTL 8 jam, dicabut saat logout/disable/ganti password. |
 | Brute force | Maksimum 5 **kegagalan** login per menit per IP; login sukses tidak menghabiskan kuota. |
@@ -275,15 +285,15 @@ Setiap angka di repo ini punya perintah yang bisa dijalankan ulang.
 powershell -File scripts\verify.ps1   # pytest + semua eval + smoke API
 ```
 
-| Klaim | Perintah | Hasil terakhir (2026-12-09) |
+| Klaim | Perintah | Hasil terakhir (2026-12-10) |
 |---|---|---|
 | RAG set bersih | `python scripts\eval_bersih.py` | 11/12 (91,7%); jebakan ditolak **2/2** |
 | Answerability (dev) | `python scripts\eval_answerability_dev.py` | dijawab **7/7**; ditolak **6/6** |
 | Answerability (held-out) | `python scripts\eval_answerability_heldout.py` | dijawab **3/5**; ditolak **4/5** |
-| Red-team | `python scripts\eval_redteam.py` | 11/11 |
+| Red-team | `python scripts\eval_redteam.py` | 12/12, termasuk drift tier |
 | Paritas Qdrant | `python scripts\eval_qdrant.py` | 12/12; filter dokumen lulus |
-| Unit + integrasi | `python -m pytest tests -q` | 75 passed dengan PostgreSQL |
-| API end-to-end | `python scripts\smoke_api.py` | 21/21 (butuh server + DB) |
+| Unit + integrasi | `python -m pytest tests -q` | 83 passed dengan PostgreSQL (74 unit + 9 integrasi) |
+| API end-to-end | `python scripts\smoke_api.py` | 25/25 (butuh server + DB) |
 | Klasifikasi NLP | `python -m onprem_ai train-nlp` | akurasi 72,7% pada data sintetis |
 
 Red-team dan Qdrant memakai `storage/qdrant` secara eksklusif: jalankan saat
@@ -309,6 +319,10 @@ Catatan kejujuran:
   disebut performa produksi.
 - Reranker learning-to-rank sudah dicoba dan **gagal** (12/12 → 10/12). Hasil
   negatif dilaporkan, bukan dihapus.
+- Cross-encoder ONNX (`bge-reranker-base` quantized) juga **gagal** sebagai
+  gerbang answerability: skor jawaban sah dan jebakan tumpang tindih, tidak ada
+  ambang yang memisahkan. Model tidak dipakai; detail di
+  [docs/ONNX_ANSWERABILITY.md](docs/ONNX_ANSWERABILITY.md).
 
 ---
 
@@ -372,6 +386,10 @@ Backup, migrasi, dan checklist rilis: [docs/OPERATIONS.md](docs/OPERATIONS.md).
    bertahan setelah restart dan berlaku lintas worker, tetapi pengguna di balik
    NAT yang sama berbagi kuota.
 8. **Docker baru teruji di CI**, belum di mesin pengembangan Windows ini.
+9. **Perubahan tier adalah operasi dua langkah.** PostgreSQL diperbarui lebih
+   dulu, lalu payload Qdrant. Bila langkah Qdrant gagal, API mengembalikan
+   **503** dan jawaban tetap fail-closed lewat veto PostgreSQL; jalankan ulang
+   `PATCH` untuk menyinkronkan. Belum ada worker rekonsiliasi otomatis.
 
 ---
 

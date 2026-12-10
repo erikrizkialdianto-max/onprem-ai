@@ -27,6 +27,7 @@ dokumen yang tidak boleh keluar dari mesin.
 | Aset | Ancaman | Kontrol |
 |---|---|---|
 | Dokumen `restricted` | Pengguna `public` membaca lewat retrieval | Filter tier dikirim ke sumber (Qdrant) / difilter sebelum scoring (numpy); fail-closed untuk metadata kosong |
+| Payload tier tertinggal | Tier diubah tanpa re-ingest, Qdrant masih meloloskan dokumen | Veto akhir membaca ulang `document` tepat sebelum jawaban disusun; query gagal = tolak |
 | Metadata tier | Klien memalsukan tier lewat body | `user_tier` di body ditolak 400; tier hanya dari `role` sesi |
 | Kredensial akun | Brute force, credential stuffing | scrypt N=2^14, rate limit 5 kegagalan/menit/IP di PostgreSQL (tahan restart, lintas worker), pesan error seragam |
 | Token sesi | Pencurian token, sesi menggantung | Token 32 byte, disimpan sebagai hash SHA-256, TTL 8 jam, dicabut saat logout/disable/ganti password |

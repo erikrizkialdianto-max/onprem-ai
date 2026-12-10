@@ -11,6 +11,22 @@ CREATE TABLE IF NOT EXISTS document (
     updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Riwayat perubahan tier dokumen. Sengaja terpisah dari audit_event karena
+-- outcome audit_event dibatasi ke answered/not_found/blocked.
+CREATE TABLE IF NOT EXISTS document_tier_change (
+    id           BIGSERIAL PRIMARY KEY,
+    ts           TIMESTAMPTZ NOT NULL DEFAULT now(),
+    source_file  TEXT NOT NULL,
+    tier_lama    TEXT NOT NULL CHECK (tier_lama IN ('public', 'restricted')),
+    tier_baru    TEXT NOT NULL CHECK (tier_baru IN ('public', 'restricted')),
+    changed_by   TEXT,
+    role         TEXT,
+    titik_qdrant INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_document_tier_change_ts
+    ON document_tier_change (ts DESC);
+
 CREATE TABLE IF NOT EXISTS app_user (
     id            BIGSERIAL PRIMARY KEY,
     email         TEXT NOT NULL UNIQUE,

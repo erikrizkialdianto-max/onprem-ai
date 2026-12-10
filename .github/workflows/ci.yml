@@ -181,6 +181,9 @@ jobs:
       - name: Smoke API
         run: python scripts/smoke_api.py
 
+      - name: Red-team (Qdrant + PostgreSQL, termasuk drift tier)
+        run: python scripts/eval_redteam.py
+
       - name: Log server kalau gagal
         if: failure()
         run: tail -100 /tmp/serve.log || true

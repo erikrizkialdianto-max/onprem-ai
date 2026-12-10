@@ -262,7 +262,13 @@ def _tidak_ditemukan(alasan=None):
 
 
 def jawab(
-    pertanyaan, k=4, *, backend="numpy", sumber_diizinkan=None, user_tier=acl.RESTRICTED
+    pertanyaan,
+    k=4,
+    *,
+    backend="numpy",
+    sumber_diizinkan=None,
+    user_tier=acl.RESTRICTED,
+    veto=None,
 ):
     """Ambil chunk teratas dan kembalikan sebagai jawaban bersitasi.
 
@@ -271,6 +277,9 @@ def jawab(
     user_tier        -> "restricted" (default, akses penuh staf) atau "public".
                         Pada kedua backend, dokumen di luar tier tidak pernah
                         ikut diskor.
+    veto             -> callable opsional (sumber, user_tier) -> alasan|None.
+                        Dipanggil sebelum jawaban disusun; alasan apa pun
+                        membuat hasil menjadi penolakan tanpa sitasi.
     """
     if sumber_diizinkan and backend != "qdrant":
         raise ValueError("filter sumber_diizinkan hanya didukung backend='qdrant'")
@@ -291,6 +300,14 @@ def jawab(
 
     ambang = max(SKOR_MIN, hasil[0]["skor"] * 0.92)
     relevan = [h for h in hasil if h["skor"] >= ambang][:2]
+
+    if veto is not None:
+        alasan_veto = veto({h["chunk"]["source"] for h in relevan}, user_tier)
+        if alasan_veto:
+            kosong = _tidak_ditemukan(alasan_veto)
+            kosong["user_tier"] = user_tier
+            kosong["skor_teratas"] = round(hasil[0]["skor"], 3)
+            return kosong
 
     alasan = answerability.periksa(pertanyaan, [h["chunk"]["text"] for h in relevan])
     if alasan:

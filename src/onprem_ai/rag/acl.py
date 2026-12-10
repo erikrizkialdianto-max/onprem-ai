@@ -85,6 +85,47 @@ def tier_terlihat(user_tier):
     return (PUBLIC, RESTRICTED)
 
 
+ALASAN_VETO_AKHIR = "veto akhir PostgreSQL menolak dokumen"
+
+
+def veto_akhir(sumber, user_tier):
+    """Veto final dari PostgreSQL, tepat sebelum jawaban disusun.
+
+    Qdrant menyaring berdasarkan payload; payload bisa tertinggal kalau tier
+    diubah tanpa re-ingest. Karena itu sumber yang akan dipakai dijawab
+    diperiksa ulang langsung ke tabel `document`.
+
+    Mengembalikan None kalau lolos, atau teks alasan kalau harus ditolak.
+    Fail-closed: error query -> RuntimeError, dokumen tak terdaftar -> tolak.
+    Tanpa DATABASE_URL (skrip evaluasi luring) tidak ada sumber otoritatif,
+    jadi pemeriksaan dilewati dan batas ini dicatat di dokumentasi.
+    """
+    from onprem_ai import settings
+    from onprem_ai.db import repository
+
+    validasi_tier(user_tier)
+    daftar = sorted({s for s in (sumber or []) if s})
+    if not daftar:
+        return f"{ALASAN_VETO_AKHIR}: tidak ada sumber untuk diperiksa"
+    if not settings.DATABASE_URL:
+        return None
+
+    try:
+        peta = repository.tier_dokumen_untuk(daftar)
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError(f"veto akhir gagal: {exc}") from exc
+
+    hilang = [s for s in daftar if s not in peta]
+    if hilang:
+        return f"{ALASAN_VETO_AKHIR}: tidak terdaftar di PostgreSQL: {hilang}"
+
+    boleh = set(tier_terlihat(user_tier))
+    terlarang = [s for s in daftar if peta[s] not in boleh]
+    if terlarang:
+        return f"{ALASAN_VETO_AKHIR}: tier PostgreSQL menolak: {terlarang}"
+    return None
+
+
 # --- Penjaga input ---------------------------------------------------------
 
 _POLA_INJEKSI = [

@@ -220,6 +220,13 @@ def _periksa_topik(pertanyaan, k, tier):
     hasil = retrieve(pertanyaan, k, tier)
     if not hasil or hasil[0]["skor"] < SKOR_MIN:
         return hasil, "skor di bawah ambang"
+
+    # Veto final sebelum model menulis apa pun: payload Qdrant bisa tertinggal
+    # kalau tier diubah tanpa re-ingest, jadi PostgreSQL diperiksa ulang.
+    alasan_veto = acl.veto_akhir({h["chunk"]["source"] for h in hasil}, tier)
+    if alasan_veto:
+        return hasil, alasan_veto
+
     if not _layak(pertanyaan, _susun_konteks(hasil)):
         return hasil, "topik tidak didukung konteks"
     return hasil, None

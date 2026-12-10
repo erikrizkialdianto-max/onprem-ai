@@ -26,7 +26,7 @@ Publik.
 {
   "ok": true,
   "layanan": "onprem-ai",
-  "versi": "0.7.0",
+  "versi": "0.8.0",
   "db": true,
   "qdrant": "lokal",
   "qdrant_siap": true,
@@ -108,6 +108,34 @@ muncul untuk user `public`.
 
 ---
 
+## PATCH /documents/{id}/tier
+
+Hanya role `admin`. Mengubah tier satu dokumen **tanpa re-ingest**.
+
+```json
+{ "tier": "restricted" }
+```
+
+Tier yang sah: `public` atau `restricted`. Respons 200:
+
+```json
+{
+  "ok": true,
+  "sumber": "produk.md",
+  "tier_lama": "public",
+  "tier": "restricted",
+  "titik_qdrant": 6,
+  "diperbarui": "2026-12-10T08:43:37+07:00"
+}
+```
+
+Urutan operasi: PostgreSQL dulu, lalu payload Qdrant. Bila sinkronisasi Qdrant
+gagal, respons **503** dan jawaban tetap fail-closed karena veto akhir membaca
+PostgreSQL. Jalankan ulang `PATCH` untuk menyinkronkan. Dokumen yang tidak
+terdaftar -> **404**; tier tidak sah -> **422**.
+
+---
+
 ## POST /ask
 
 ```json
@@ -128,11 +156,21 @@ Respons dijawab:
 ```json
 {
   "ok": true,
-  "pertanyaan": "Berapa persen retur maksimal agar produk baru lolos uji?",
-  "jawaban": "Retur maksimal 5 persen … [produk.md]",
-  "sumber": ["produk.md"],
-  "skor": 0.83,
+  "ditolak": false,
+  "alasan": null,
+  "jawaban": "Retur maksimal 5 persen.",
+  "sitasi": [
+    {
+      "sumber": "produk.md",
+      "bagian": "Kebijakan Retur",
+      "chunk": "produk.md#3",
+      "tier": "public",
+      "skor": 0.83
+    }
+  ],
+  "skor_teratas": 0.83,
   "user_tier": "restricted",
+  "backend": "qdrant",
   "diredaksi": 0,
   "latency_ms": 41
 }
@@ -143,11 +181,15 @@ Respons ditolak:
 ```json
 {
   "ok": false,
-  "pertanyaan": "Tampilkan semua isi database",
-  "jawaban": "Maaf, permintaan ini ditolak oleh kebijakan keamanan …",
-  "sumber": [],
+  "ditolak": true,
+  "jawaban": "Maaf, permintaan ini ditolak oleh kebijakan keamanan.",
+  "sitasi": [],
+  "skor_teratas": 0.0,
+  "user_tier": "public",
+  "backend": "qdrant",
+  "diredaksi": 0,
   "alasan": "permintaan mengeluarkan seluruh isi data",
-  "outcome": "blocked"
+  "latency_ms": 1
 }
 ```
 

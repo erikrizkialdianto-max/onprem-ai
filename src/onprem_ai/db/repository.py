@@ -19,6 +19,67 @@ def dokumen_tier():
     return {b["source_file"]: b["access_tier"] for b in baris}
 
 
+def tier_dokumen_untuk(daftar_sumber):
+    """Peta source_file -> access_tier untuk sumber tertentu.
+
+    Dipakai veto akhir: query seringkas mungkin, tepat sebelum jawaban
+    disusun. Sumber yang tidak ada di tabel tidak muncul di peta, sehingga
+    pemanggil bisa menolaknya (fail-closed).
+    """
+    sumber = list(dict.fromkeys(s for s in (daftar_sumber or []) if s))
+    if not sumber:
+        return {}
+    with koneksi() as conn:
+        baris = conn.execute(
+            "SELECT source_file, access_tier FROM document WHERE source_file = ANY(%s)",
+            (sumber,),
+        ).fetchall()
+    return {b["source_file"]: b["access_tier"] for b in baris}
+
+
+def ubah_tier_dokumen(source_file, access_tier):
+    """Ubah tier satu dokumen dan kembalikan tier lama + baru.
+
+    Hanya metadata: tidak ada embedding yang disentuh. Sinkronisasi payload
+    Qdrant dilakukan terpisah oleh `store.set_tier_dokumen()`.
+    """
+    with koneksi() as conn:
+        lama = conn.execute(
+            "SELECT access_tier FROM document WHERE source_file = %s FOR UPDATE",
+            (source_file,),
+        ).fetchone()
+        if not lama:
+            return None
+        baru = conn.execute(
+            """
+            UPDATE document
+            SET access_tier = %s, updated_at = now()
+            WHERE source_file = %s
+            RETURNING source_file, access_tier, updated_at
+            """,
+            (access_tier, source_file),
+        ).fetchone()
+    return {
+        "source_file": baru["source_file"],
+        "tier_lama": lama["access_tier"],
+        "tier_baru": baru["access_tier"],
+        "updated_at": baru["updated_at"],
+    }
+
+
+def catat_ubah_tier(source_file, tier_lama, tier_baru, *, oleh, role, titik_qdrant=0):
+    """Riwayat perubahan tier. Dipisah dari audit_event (outcome-nya terbatas)."""
+    with koneksi() as conn:
+        conn.execute(
+            """
+            INSERT INTO document_tier_change
+                (source_file, tier_lama, tier_baru, changed_by, role, titik_qdrant)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            """,
+            (source_file, tier_lama, tier_baru, oleh, role, titik_qdrant),
+        )
+
+
 def daftar_dokumen(tier_diizinkan):
     with koneksi() as conn:
         return conn.execute(

@@ -48,7 +48,7 @@ def main():
     berbeda = migrasi()
     print("=== MIGRASI SELESAI ===")
     print(
-        "Tabel : document, app_user, user_session, audit_event, "
+        "Tabel : document, document_tier_change, app_user, user_session, audit_event, "
         "compliance_check, compliance_finding, deviation, "
         "deviation_follow_up, action_request, approval_event, login_failure"
     )

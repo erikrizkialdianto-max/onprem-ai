@@ -19,6 +19,8 @@ def _retrieval():
 
 def _tanpa_audit(monkeypatch):
     monkeypatch.setattr(generate, "_catat_audit", lambda *a, **k: None)
+    # Uji ini tidak memakai database: veto akhir diuji terpisah.
+    monkeypatch.setattr(generate.acl, "veto_akhir", lambda *a, **k: None)
 
 
 def test_input_injeksi_ditolak_tanpa_retrieval(monkeypatch):

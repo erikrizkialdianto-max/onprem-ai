@@ -90,6 +90,10 @@ class AskBody(BaseModel):
     user_tier: str | None = None
 
 
+class TierBody(BaseModel):
+    tier: Literal["public", "restricted"]
+
+
 class KlasifikasiBody(BaseModel):
     teks: str = Field(min_length=1, max_length=2000)
 
@@ -234,6 +238,53 @@ def documents(user=Depends(pengguna_sekarang)):
             }
             for b in baris
         ],
+    }
+
+
+@app.patch("/documents/{sumber}/tier")
+def ubah_tier_dokumen(sumber: str, body: TierBody, user=Depends(hanya_admin)):
+    """Ubah tier dokumen tanpa re-ingest.
+
+    Urutan: PostgreSQL dulu (sumber kebenaran), lalu payload Qdrant. Kalau
+    sinkronisasi Qdrant gagal, jawaban tetap fail-closed karena veto akhir
+    membaca PostgreSQL; pengguna mendapat 503 yang menyebut status parsial.
+    """
+    hasil = repository.ubah_tier_dokumen(sumber, body.tier)
+    if not hasil:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Dokumen '{sumber}' tidak terdaftar di PostgreSQL.",
+        )
+
+    acl.set_tier_map(repository.dokumen_tier())
+
+    try:
+        titik = store.set_tier_dokumen(sumber, body.tier)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                f"PostgreSQL sudah diubah ke '{body.tier}', tetapi sinkronisasi "
+                f"payload Qdrant gagal: {exc}. Jawaban tetap fail-closed sampai "
+                "sinkronisasi berhasil."
+            ),
+        ) from exc
+
+    repository.catat_ubah_tier(
+        sumber,
+        hasil["tier_lama"],
+        hasil["tier_baru"],
+        oleh=user["email"],
+        role=user["role"],
+        titik_qdrant=titik,
+    )
+    return {
+        "ok": True,
+        "sumber": hasil["source_file"],
+        "tier_lama": hasil["tier_lama"],
+        "tier": hasil["tier_baru"],
+        "titik_qdrant": titik,
+        "diperbarui": hasil["updated_at"],
     }
 
 

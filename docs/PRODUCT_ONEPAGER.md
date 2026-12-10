@@ -71,7 +71,7 @@ Komponen: FastAPI, PostgreSQL, Qdrant/numpy, scikit-learn, model2vec, Ollama
 | Area | Isi |
 |---|---|
 | Tanya-jawab dokumen | Hybrid retrieval, jawaban ekstraktif, sitasi wajib, gerbang answerability |
-| Kontrol akses | Tier `public`/`restricted`, filter tier di dalam query, sesi Bearer token |
+| Kontrol akses | Tier `public`/`restricted`, filter tier di dalam query, veto akhir PostgreSQL, sesi Bearer token |
 | Audit | Setiap pertanyaan dan keputusan tercatat lengkap dengan alasan dan latensi |
 | Kepatuhan SOP | Aturan yang disepakati di `data/compliance/rules.json`, temuan bersitasi |
 | Tindak lanjut | Status deviasi bertingkat + riwayat follow-up |
@@ -95,13 +95,13 @@ dicampur ke korpus contoh agar hasil evaluasi tetap dapat dibandingkan.
 | Jawaban bersitasi | `python scripts/eval_bersih.py` | 11/12 (91,7%); 2/2 jebakan ditolak |
 | Menolak saat tidak ada bukti | `python scripts/eval_answerability_dev.py` | 7/7 dijawab; 6/6 ditolak |
 | Generalisasi answerability | `python scripts/eval_answerability_heldout.py` | 3/5 dijawab; 4/5 ditolak (dilaporkan apa adanya) |
-| Red-team | `python scripts/eval_redteam.py` | 11/11 |
+| Red-team | `python scripts/eval_redteam.py` | 12/12, termasuk drift tier |
 | Paritas Qdrant | `python scripts/eval_qdrant.py` | 12/12 |
-| Unit + integrasi | `python -m pytest tests -q` | 75 lulus dengan PostgreSQL |
-| API end-to-end | `python scripts/smoke_api.py` | 21/21 |
+| Unit + integrasi | `python -m pytest tests -q` | 83 lulus dengan PostgreSQL |
+| API end-to-end | `python scripts/smoke_api.py` | 25/25 |
 | Kepatuhan & approval | `python -m pytest tests/test_compliance.py tests/test_approval.py -q` | semua lulus |
 | Streaming LLM | `python -m pytest tests/test_streaming.py -q` | 5 lulus (tanpa Ollama) |
-| CI | push ke `main` | 5/5 job hijau, termasuk `Docker compose end-to-end` (run `48259050663`) |
+| CI | push ke `main` | dijalankan otomatis; 0.8.0 menambah red-team drift tier di job Docker |
 
 Prinsip: setiap angka punya perintah yang bisa dijalankan ulang, dan hasil
 negatif tidak dihapus (mis. reranker gagal 12/12 → 10/12).
@@ -127,9 +127,10 @@ Belum terukur, menunggu pilot:
 
 ## 7. Roadmap produk
 
-- **Sekarang (0.7.0)**: RAG bersitasi, ACL tier, audit, kepatuhan SOP, deviasi,
-  persetujuan manusia, inbox, rate limit login persisten, streaming LLM
-  opsional (`/ask/stream`), demo alur kepatuhan.
+- **Sekarang (0.8.0)**: RAG bersitasi, ACL tier dengan veto akhir PostgreSQL,
+  sinkronisasi tier tanpa re-ingest (`PATCH /documents/{id}/tier`), audit,
+  kepatuhan SOP, deviasi, persetujuan manusia, inbox, rate limit login
+  persisten, streaming LLM opsional (`/ask/stream`), demo alur kepatuhan.
 - **Berikutnya**: pengukuran groundedness dengan model, rate limit per akun,
   role approver terpisah, retensi audit otomatis.
 - **Menengah**: integrasi sumber data operasional (CSV/API), laporan audit

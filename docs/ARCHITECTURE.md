@@ -41,15 +41,20 @@
    - Qdrant: filter access_tier DI DALAM query
    - tier public melihat {public}; restricted/admin melihat {public, restricted}
 
-5. Penyusunan jawaban
+5. Veto akhir PostgreSQL (acl.veto_akhir)
+   - sumber yang akan dipakai dicek ulang ke tabel `document`
+   - tidak terdaftar / tier menolak / query gagal: jawaban ditolak
+   - berjalan sebelum model LLM menulis token pertama
+
+6. Penyusunan jawaban
    - ambil kalimat paling relevan dari chunk teratas
    - sertakan sitasi [sumber.md]
    - tidak ada bukti cukup → outcome="not_found", bukan mengarang
 
-6. acl.redaksi(jawaban)
+7. acl.redaksi(jawaban)
    - sensor pola API key, private key, path absolut
 
-7. repository.catat_audit(...)
+8. repository.catat_audit(...)
    - pertanyaan, role, outcome, reason, sources, top_score, latency_ms
 ```
 
@@ -76,6 +81,9 @@ potongan 500 karakter buta.
 document(source_file PK, title, access_tier, owner,
          classification, valid_until, updated_at)
 
+document_tier_change(id PK, ts, source_file, tier_lama, tier_baru,
+                     changed_by, role, titik_qdrant)
+
 app_user(id PK, email UNIQUE, password_hash, role, is_active, created_at)
 
 user_session(id PK, user_id FK, token_hash UNIQUE,
@@ -96,6 +104,7 @@ audit_event(id PK, ts, user_email, role, question,
 | Embedding statis, bukan transformer | Tanpa GPU, latensi rendah, dependensi kecil | Parafrase jauh lebih lemah dari model besar |
 | Jawaban ekstraktif sebagai default | Tidak berhalusinasi angka; bisa disitasi | Kalimat kurang natural |
 | Filter tier di query Qdrant | Dokumen terlarang tidak pernah jadi kandidat | Butuh payload index; backend numpy harus memfilter manual |
+| Veto akhir dari PostgreSQL | Payload Qdrant bisa tertinggal setelah tier diubah | Satu query ringan per jawaban; PostgreSQL wajib hidup |
 | Tier dari sesi, bukan body | Mencegah eskalasi hak akses | Semua klien wajib login |
 | Audit mencatat penolakan | Penolakan juga sinyal (serangan/salah paham) | Tabel tumbuh; butuh retensi |
 | PostgreSQL, bukan SQLite | Concurrent write, tipe array, waktu | Operasional lebih berat |

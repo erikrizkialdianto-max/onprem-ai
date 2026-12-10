@@ -25,6 +25,7 @@ from qdrant_client.models import (
     FieldCondition,
     Filter,
     MatchAny,
+    MatchValue,
     PointStruct,
     VectorParams,
 )
@@ -186,6 +187,31 @@ def cari(vektor, batas, user_tier, sumber_diizinkan=None):
         with_payload=True,
     )
     return hasil.points
+
+
+def set_tier_dokumen(source_file, access_tier):
+    """Sinkronkan `access_tier` di payload Qdrant tanpa re-embedding.
+
+    Mengembalikan jumlah titik yang ikut berubah. Dipanggil setelah
+    PostgreSQL diubah; payload lama tidak boleh dibiarkan menjadi sumber
+    kebenaran kedua.
+    """
+    c = klien()
+    if not _ada(c, KOLEKSI):
+        raise RuntimeError(
+            f"Koleksi '{KOLEKSI}' belum ada. Jalankan: python -m onprem_ai ingest"
+        )
+    saring = Filter(
+        must=[FieldCondition(key="source_file", match=MatchValue(value=source_file))]
+    )
+    c.set_payload(
+        collection_name=KOLEKSI,
+        payload={"access_tier": access_tier},
+        points=saring,
+        wait=True,
+    )
+    jumlah = c.count(collection_name=KOLEKSI, count_filter=saring, exact=True).count
+    return int(jumlah)
 
 
 if __name__ == "__main__":
