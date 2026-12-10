@@ -6,11 +6,12 @@ from psycopg.types.json import Jsonb
 
 from onprem_ai.compliance import approval
 from onprem_ai.db.connection import koneksi
+from onprem_ai.settings import DEFAULT_TENANT
 
 # --- Dokumen & ACL ---------------------------------------------------------
 
 
-def dokumen_tier(tenant_id="default"):
+def dokumen_tier(tenant_id=DEFAULT_TENANT):
     """Peta source_file -> access_tier. Sumber kebenaran ACL saat runtime.
 
     Hanya mengembalikan dokumen yang sesuai tenant_id.
@@ -23,7 +24,7 @@ def dokumen_tier(tenant_id="default"):
     return {b["source_file"]: b["access_tier"] for b in baris}
 
 
-def tier_dokumen_untuk(daftar_sumber):
+def tier_dokumen_untuk(daftar_sumber, tenant_id=DEFAULT_TENANT):
     """Peta source_file -> access_tier untuk sumber tertentu.
 
     Dipakai veto akhir: query seringkas mungkin, tepat sebelum jawaban
@@ -35,13 +36,16 @@ def tier_dokumen_untuk(daftar_sumber):
         return {}
     with koneksi() as conn:
         baris = conn.execute(
-            "SELECT source_file, access_tier FROM document WHERE source_file = ANY(%s)",
-            (sumber,),
+            """
+            SELECT source_file, access_tier FROM document
+            WHERE tenant_id = %s AND source_file = ANY(%s)
+            """,
+            (tenant_id, sumber),
         ).fetchall()
     return {b["source_file"]: b["access_tier"] for b in baris}
 
 
-def ubah_tier_dokumen(source_file, access_tier):
+def ubah_tier_dokumen(source_file, access_tier, tenant_id=DEFAULT_TENANT):
     """Ubah tier satu dokumen dan kembalikan tier lama + baru.
 
     Hanya metadata: tidak ada embedding yang disentuh. Sinkronisasi payload
@@ -49,8 +53,11 @@ def ubah_tier_dokumen(source_file, access_tier):
     """
     with koneksi() as conn:
         lama = conn.execute(
-            "SELECT access_tier FROM document WHERE source_file = %s FOR UPDATE",
-            (source_file,),
+            """
+            SELECT access_tier FROM document
+            WHERE tenant_id = %s AND source_file = %s FOR UPDATE
+            """,
+            (tenant_id, source_file),
         ).fetchone()
         if not lama:
             return None
@@ -58,10 +65,10 @@ def ubah_tier_dokumen(source_file, access_tier):
             """
             UPDATE document
             SET access_tier = %s, updated_at = now()
-            WHERE source_file = %s
+            WHERE tenant_id = %s AND source_file = %s
             RETURNING source_file, access_tier, updated_at
             """,
-            (access_tier, source_file),
+            (access_tier, tenant_id, source_file),
         ).fetchone()
     return {
         "source_file": baru["source_file"],
@@ -71,43 +78,68 @@ def ubah_tier_dokumen(source_file, access_tier):
     }
 
 
-def catat_ubah_tier(source_file, tier_lama, tier_baru, *, oleh, role, titik_qdrant=0):
+def catat_ubah_tier(
+    source_file,
+    tier_lama,
+    tier_baru,
+    *,
+    oleh,
+    role,
+    titik_qdrant=0,
+    tenant_id=DEFAULT_TENANT,
+):
     """Riwayat perubahan tier. Dipisah dari audit_event (outcome-nya terbatas)."""
     with koneksi() as conn:
         conn.execute(
             """
             INSERT INTO document_tier_change
-                (source_file, tier_lama, tier_baru, changed_by, role, titik_qdrant)
-            VALUES (%s, %s, %s, %s, %s, %s)
+                (source_file, tier_lama, tier_baru, changed_by, role,
+                 titik_qdrant, tenant_id)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
             """,
-            (source_file, tier_lama, tier_baru, oleh, role, titik_qdrant),
+            (
+                source_file,
+                tier_lama,
+                tier_baru,
+                oleh,
+                role,
+                titik_qdrant,
+                tenant_id,
+            ),
         )
 
 
-def daftar_dokumen(tier_diizinkan):
+def daftar_dokumen(tier_diizinkan, tenant_id=DEFAULT_TENANT):
     with koneksi() as conn:
         return conn.execute(
             """
             SELECT source_file, title, access_tier, owner, classification,
                    valid_until, updated_at
             FROM document
-            WHERE access_tier = ANY(%s)
+            WHERE tenant_id = %s AND access_tier = ANY(%s)
             ORDER BY access_tier, source_file
             """,
-            (list(tier_diizinkan),),
+            (tenant_id, list(tier_diizinkan)),
         ).fetchall()
 
 
 def simpan_dokumen(
-    source_file, title, access_tier, owner, classification, valid_until=None
+    source_file,
+    title,
+    access_tier,
+    owner,
+    classification,
+    valid_until=None,
+    tenant_id=DEFAULT_TENANT,
 ):
     with koneksi() as conn:
         conn.execute(
             """
             INSERT INTO document
-                (source_file, title, access_tier, owner, classification, valid_until)
-            VALUES (%s, %s, %s, %s, %s, %s)
-            ON CONFLICT (source_file) DO UPDATE SET
+                (source_file, title, access_tier, owner, classification,
+                 valid_until, tenant_id)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (tenant_id, source_file) DO UPDATE SET
                 title = EXCLUDED.title,
                 access_tier = EXCLUDED.access_tier,
                 owner = EXCLUDED.owner,
@@ -115,22 +147,30 @@ def simpan_dokumen(
                 valid_until = EXCLUDED.valid_until,
                 updated_at = now()
             """,
-            (source_file, title, access_tier, owner, classification, valid_until),
+            (
+                source_file,
+                title,
+                access_tier,
+                owner,
+                classification,
+                valid_until,
+                tenant_id,
+            ),
         )
 
 
 # --- Pengguna --------------------------------------------------------------
 
 
-def buat_user(email, password_hash, role):
+def buat_user(email, password_hash, role, tenant_id=DEFAULT_TENANT):
     with koneksi() as conn:
         return conn.execute(
             """
-            INSERT INTO app_user (email, password_hash, role)
-            VALUES (%s, %s, %s)
-            RETURNING id, email, role, is_active, created_at
+            INSERT INTO app_user (email, password_hash, role, tenant_id)
+            VALUES (%s, %s, %s, %s)
+            RETURNING id, email, role, tenant_id, is_active, created_at
             """,
-            (email.lower(), password_hash, role),
+            (email.lower(), password_hash, role, tenant_id),
         ).fetchone()
 
 
@@ -138,20 +178,23 @@ def ambil_user(email):
     with koneksi() as conn:
         return conn.execute(
             """
-            SELECT id, email, password_hash, role, is_active, created_at
+            SELECT id, email, password_hash, role, tenant_id, is_active, created_at
             FROM app_user WHERE email = %s
             """,
             (email.lower(),),
         ).fetchone()
 
 
-def daftar_user():
+def daftar_user(tenant_id=None):
     with koneksi() as conn:
         return conn.execute(
             """
-            SELECT id, email, role, is_active, created_at
-            FROM app_user ORDER BY id
-            """
+            SELECT id, email, role, tenant_id, is_active, created_at
+            FROM app_user
+            WHERE (%s::text IS NULL OR tenant_id = %s)
+            ORDER BY tenant_id, id
+            """,
+            (tenant_id, tenant_id),
         ).fetchall()
 
 
@@ -159,7 +202,7 @@ def set_aktif(email, aktif):
     with koneksi() as conn:
         return conn.execute(
             "UPDATE app_user SET is_active = %s WHERE email = %s "
-            "RETURNING id, email, role, is_active",
+            "RETURNING id, email, role, tenant_id, is_active",
             (aktif, email.lower()),
         ).fetchone()
 
@@ -168,7 +211,7 @@ def ganti_password(email, password_hash):
     with koneksi() as conn:
         return conn.execute(
             "UPDATE app_user SET password_hash = %s WHERE email = %s "
-            "RETURNING id, email, role",
+            "RETURNING id, email, role, tenant_id",
             (password_hash, email.lower()),
         ).fetchone()
 
@@ -176,15 +219,18 @@ def ganti_password(email, password_hash):
 # --- Sesi ------------------------------------------------------------------
 
 
-def buat_sesi(user_id, token_hash, expires_at, ip=None, user_agent=None):
+def buat_sesi(
+    user_id, token_hash, expires_at, ip=None, user_agent=None, tenant_id=DEFAULT_TENANT
+):
     with koneksi() as conn:
         return conn.execute(
             """
-            INSERT INTO user_session (user_id, token_hash, expires_at, ip, user_agent)
-            VALUES (%s, %s, %s, %s, %s)
+            INSERT INTO user_session
+                (user_id, token_hash, expires_at, ip, user_agent, tenant_id)
+            VALUES (%s, %s, %s, %s, %s, %s)
             RETURNING id, expires_at
             """,
-            (user_id, token_hash, expires_at, ip, user_agent),
+            (user_id, token_hash, expires_at, ip, user_agent, tenant_id),
         ).fetchone()
 
 
@@ -193,7 +239,7 @@ def sesi_aktif(token_hash):
     with koneksi() as conn:
         return conn.execute(
             """
-            SELECT u.id, u.email, u.role, s.expires_at
+            SELECT u.id, u.email, u.role, u.tenant_id, s.expires_at
             FROM user_session s
             JOIN app_user u ON u.id = s.user_id
             WHERE s.token_hash = %s
@@ -271,14 +317,15 @@ def catat_audit(
     top_score=None,
     latency_ms=None,
     channel="api",
+    tenant_id=DEFAULT_TENANT,
 ):
     with koneksi() as conn:
         conn.execute(
             """
             INSERT INTO audit_event
                 (user_email, role, question, outcome, reason, sources,
-                 top_score, latency_ms, channel)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                 top_score, latency_ms, channel, tenant_id)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 user_email,
@@ -290,19 +337,22 @@ def catat_audit(
                 top_score,
                 latency_ms,
                 channel,
+                tenant_id,
             ),
         )
 
 
-def audit_terakhir(batas=20):
+def audit_terakhir(batas=20, tenant_id=DEFAULT_TENANT):
     with koneksi() as conn:
         return conn.execute(
             """
             SELECT ts, user_email, role, question, outcome, reason,
                    sources, top_score, latency_ms
-            FROM audit_event ORDER BY id DESC LIMIT %s
+            FROM audit_event
+            WHERE tenant_id = %s
+            ORDER BY id DESC LIMIT %s
             """,
-            (batas,),
+            (tenant_id, batas),
         ).fetchall()
 
 
@@ -324,6 +374,7 @@ def simpan_compliance_check(
     temuan,
     latency_ms=None,
     channel="api",
+    tenant_id=DEFAULT_TENANT,
 ):
     """Simpan satu pemeriksaan + temuannya. Kembalikan id dan temuan ber-id."""
     with koneksi() as conn:
@@ -331,8 +382,8 @@ def simpan_compliance_check(
             """
             INSERT INTO compliance_check
                 (user_email, role, laporan, engine, jumlah_temuan,
-                 latency_ms, channel)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
+                 latency_ms, channel, tenant_id)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING id, ts
             """,
             (
@@ -343,6 +394,7 @@ def simpan_compliance_check(
                 len(temuan),
                 latency_ms,
                 channel,
+                tenant_id,
             ),
         ).fetchone()
         hasil = []
@@ -351,8 +403,8 @@ def simpan_compliance_check(
                 """
                 INSERT INTO compliance_finding
                     (check_id, rule_id, status, severity, source_file,
-                     section_title, evidence, reason)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                     section_title, evidence, reason, tenant_id)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
                 (
@@ -364,101 +416,112 @@ def simpan_compliance_check(
                     t.get("section_title"),
                     t.get("evidence"),
                     t.get("reason"),
+                    tenant_id,
                 ),
             ).fetchone()
             hasil.append({**t, "id": baris["id"]})
         return {"id": cek["id"], "ts": cek["ts"], "temuan": hasil}
 
 
-def daftar_compliance_checks(batas=20, user_email=None):
+def daftar_compliance_checks(batas=20, user_email=None, tenant_id=DEFAULT_TENANT):
     with koneksi() as conn:
         return conn.execute(
             """
             SELECT id, ts, user_email, role, engine, jumlah_temuan, latency_ms
             FROM compliance_check
-            WHERE (%s::text IS NULL OR user_email = %s)
+            WHERE tenant_id = %s
+              AND (%s::text IS NULL OR user_email = %s)
             ORDER BY id DESC LIMIT %s
             """,
-            (user_email, user_email, batas),
+            (tenant_id, user_email, user_email, batas),
         ).fetchall()
 
 
-def ambil_compliance_check(check_id):
+def ambil_compliance_check(check_id, tenant_id=DEFAULT_TENANT):
     with koneksi() as conn:
         return conn.execute(
-            "SELECT * FROM compliance_check WHERE id = %s", (check_id,)
+            "SELECT * FROM compliance_check WHERE id = %s AND tenant_id = %s",
+            (check_id, tenant_id),
         ).fetchone()
 
 
-def ambil_findings(check_id):
+def ambil_findings(check_id, tenant_id=DEFAULT_TENANT):
     with koneksi() as conn:
         return conn.execute(
             """
             SELECT id, check_id, rule_id, status, severity, source_file,
                    section_title, evidence, reason, created_at
             FROM compliance_finding
-            WHERE check_id = %s
+            WHERE check_id = %s AND tenant_id = %s
             ORDER BY id
             """,
-            (check_id,),
+            (check_id, tenant_id),
         ).fetchall()
 
 
-def ambil_finding(finding_id):
+def ambil_finding(finding_id, tenant_id=DEFAULT_TENANT):
     with koneksi() as conn:
         return conn.execute(
-            "SELECT * FROM compliance_finding WHERE id = %s", (finding_id,)
+            "SELECT * FROM compliance_finding WHERE id = %s AND tenant_id = %s",
+            (finding_id, tenant_id),
         ).fetchone()
 
 
 # --- Deviasi & tindak lanjut ----------------------------------------------
 
 
-def buat_deviasi(finding_id, owner_email, due_date=None, created_by=None):
+def buat_deviasi(
+    finding_id, owner_email, due_date=None, created_by=None, tenant_id=DEFAULT_TENANT
+):
     with koneksi() as conn:
         return conn.execute(
             """
-            INSERT INTO deviation (finding_id, owner_email, due_date, created_by)
-            VALUES (%s, %s, %s, %s)
+            INSERT INTO deviation
+                (finding_id, owner_email, due_date, created_by, tenant_id)
+            VALUES (%s, %s, %s, %s, %s)
             RETURNING *
             """,
-            (finding_id, owner_email.lower(), due_date, created_by),
+            (finding_id, owner_email.lower(), due_date, created_by, tenant_id),
         ).fetchone()
 
 
-def ambil_deviasi(deviasi_id):
+def ambil_deviasi(deviasi_id, tenant_id=DEFAULT_TENANT):
     with koneksi() as conn:
         return conn.execute(
             """
             SELECT d.*, f.rule_id, f.severity, f.source_file, f.section_title
             FROM deviation d
             JOIN compliance_finding f ON f.id = d.finding_id
-            WHERE d.id = %s
+            WHERE d.id = %s AND d.tenant_id = %s
             """,
-            (deviasi_id,),
+            (deviasi_id, tenant_id),
         ).fetchone()
 
 
-def daftar_deviasi(status=None, owner_email=None):
+def daftar_deviasi(status=None, owner_email=None, tenant_id=DEFAULT_TENANT):
     with koneksi() as conn:
         return conn.execute(
             """
             SELECT d.*, f.rule_id, f.severity, f.source_file, f.section_title
             FROM deviation d
             JOIN compliance_finding f ON f.id = d.finding_id
-            WHERE (%s::text IS NULL OR d.status = %s)
+            WHERE d.tenant_id = %s
+              AND (%s::text IS NULL OR d.status = %s)
               AND (%s::text IS NULL OR d.owner_email = %s)
             ORDER BY d.id DESC LIMIT 100
             """,
-            (status, status, owner_email, owner_email),
+            (tenant_id, status, status, owner_email, owner_email),
         ).fetchall()
 
 
-def tindak_lanjut_deviasi(deviasi_id, catatan, status_baru, author_email):
+def tindak_lanjut_deviasi(
+    deviasi_id, catatan, status_baru, author_email, tenant_id=DEFAULT_TENANT
+):
     """Ubah status deviasi + catat follow-up dalam satu transaksi."""
     with koneksi() as conn:
         dev = conn.execute(
-            "SELECT * FROM deviation WHERE id = %s FOR UPDATE", (deviasi_id,)
+            "SELECT * FROM deviation WHERE id = %s AND tenant_id = %s FOR UPDATE",
+            (deviasi_id, tenant_id),
         ).fetchone()
         if not dev:
             return None
@@ -478,18 +541,25 @@ def tindak_lanjut_deviasi(deviasi_id, catatan, status_baru, author_email):
                     WHEN %s = 'resolved' THEN %s
                     ELSE resolution_note
                 END
-            WHERE id = %s
+            WHERE id = %s AND tenant_id = %s
             RETURNING *
             """,
-            (status_baru, status_baru, status_baru, catatan, deviasi_id),
+            (status_baru, status_baru, status_baru, catatan, deviasi_id, tenant_id),
         ).fetchone()
         conn.execute(
             """
             INSERT INTO deviation_follow_up
-                (deviation_id, author_email, note, status_from, status_to)
-            VALUES (%s, %s, %s, %s, %s)
+                (deviation_id, author_email, note, status_from, status_to, tenant_id)
+            VALUES (%s, %s, %s, %s, %s, %s)
             """,
-            (deviasi_id, author_email, catatan, status_lama, status_baru),
+            (
+                deviasi_id,
+                author_email,
+                catatan,
+                status_lama,
+                status_baru,
+                tenant_id,
+            ),
         )
         return baris
 
@@ -497,40 +567,45 @@ def tindak_lanjut_deviasi(deviasi_id, catatan, status_baru, author_email):
 # --- Aksi dengan persetujuan manusia --------------------------------------
 
 
-def buat_action_request(requested_by, action_type, payload, reason):
+def buat_action_request(
+    requested_by, action_type, payload, reason, tenant_id=DEFAULT_TENANT
+):
     with koneksi() as conn:
         return conn.execute(
             """
-            INSERT INTO action_request (requested_by, action_type, payload, reason)
-            VALUES (%s, %s, %s, %s)
+            INSERT INTO action_request
+                (requested_by, action_type, payload, reason, tenant_id)
+            VALUES (%s, %s, %s, %s, %s)
             RETURNING *
             """,
-            (requested_by, action_type, Jsonb(payload or {}), reason),
+            (requested_by, action_type, Jsonb(payload or {}), reason, tenant_id),
         ).fetchone()
 
 
-def daftar_action_requests(status=None, requested_by=None):
+def daftar_action_requests(status=None, requested_by=None, tenant_id=DEFAULT_TENANT):
     with koneksi() as conn:
         return conn.execute(
             """
             SELECT *
             FROM action_request
-            WHERE (%s::text IS NULL OR status = %s)
+            WHERE tenant_id = %s
+              AND (%s::text IS NULL OR status = %s)
               AND (%s::text IS NULL OR requested_by = %s)
             ORDER BY id DESC LIMIT 100
             """,
-            (status, status, requested_by, requested_by),
+            (tenant_id, status, status, requested_by, requested_by),
         ).fetchall()
 
 
-def ambil_action_request(action_id):
+def ambil_action_request(action_id, tenant_id=DEFAULT_TENANT):
     with koneksi() as conn:
         return conn.execute(
-            "SELECT * FROM action_request WHERE id = %s", (action_id,)
+            "SELECT * FROM action_request WHERE id = %s AND tenant_id = %s",
+            (action_id, tenant_id),
         ).fetchone()
 
 
-def notifikasi(email, role):
+def notifikasi(email, role, tenant_id=DEFAULT_TENANT):
     """Inbox polling dari tabel yang sudah ada. Tanpa tabel baru."""
     with koneksi() as conn:
         deviasi = conn.execute(
@@ -539,20 +614,21 @@ def notifikasi(email, role):
                    f.rule_id, f.severity, f.source_file
             FROM deviation d
             JOIN compliance_finding f ON f.id = d.finding_id
-            WHERE d.owner_email = %s AND d.status <> 'resolved'
+            WHERE d.tenant_id = %s
+              AND d.owner_email = %s AND d.status <> 'resolved'
             ORDER BY d.due_date NULLS LAST, d.id DESC
             LIMIT 50
             """,
-            (email,),
+            (tenant_id, email),
         ).fetchall()
         menunggu = conn.execute(
             """
             SELECT id, action_type, reason, ts
             FROM action_request
-            WHERE requested_by = %s AND status = 'pending'
+            WHERE tenant_id = %s AND requested_by = %s AND status = 'pending'
             ORDER BY id DESC LIMIT 50
             """,
-            (email,),
+            (tenant_id, email),
         ).fetchall()
         perlu = []
         if role == "admin":
@@ -560,10 +636,10 @@ def notifikasi(email, role):
                 """
                 SELECT id, action_type, reason, requested_by, ts
                 FROM action_request
-                WHERE status = 'pending' AND requested_by <> %s
+                WHERE tenant_id = %s AND status = 'pending' AND requested_by <> %s
                 ORDER BY id DESC LIMIT 50
                 """,
-                (email,),
+                (tenant_id, email),
             ).fetchall()
     return {
         "deviasi": deviasi,
@@ -572,13 +648,17 @@ def notifikasi(email, role):
     }
 
 
-def putuskan_action_request(action_id, decision, aktor, note):
+def putuskan_action_request(action_id, decision, aktor, note, tenant_id=DEFAULT_TENANT):
     """Setujui/tolak aksi. Aksi deterministik dieksekusi di transaksi sama."""
     if decision not in ("approved", "rejected"):
         raise ValueError("keputusan harus 'approved' atau 'rejected'")
     with koneksi() as conn:
         aksi = conn.execute(
-            "SELECT * FROM action_request WHERE id = %s FOR UPDATE", (action_id,)
+            """
+            SELECT * FROM action_request
+            WHERE id = %s AND tenant_id = %s FOR UPDATE
+            """,
+            (action_id, tenant_id),
         ).fetchone()
         if not aksi:
             return None
@@ -593,15 +673,15 @@ def putuskan_action_request(action_id, decision, aktor, note):
                 decided_by = %s,
                 decided_at = now(),
                 decision_note = %s
-            WHERE id = %s
+            WHERE id = %s AND tenant_id = %s
             """,
-            (decision, (aktor or {}).get("email"), note, action_id),
+            (decision, (aktor or {}).get("email"), note, action_id, tenant_id),
         )
         conn.execute(
             """
             INSERT INTO approval_event
-                (action_id, actor_email, actor_role, decision, note)
-            VALUES (%s, %s, %s, %s, %s)
+                (action_id, actor_email, actor_role, decision, note, tenant_id)
+            VALUES (%s, %s, %s, %s, %s, %s)
             """,
             (
                 action_id,
@@ -609,13 +689,15 @@ def putuskan_action_request(action_id, decision, aktor, note):
                 (aktor or {}).get("role"),
                 decision,
                 note,
+                tenant_id,
             ),
         )
         eksekusi = None
         if decision == "approved" and approval.aksi_deterministik(aksi["action_type"]):
             eksekusi = _eksekusi_aksi(conn, aksi, aktor, note)
         hasil = conn.execute(
-            "SELECT * FROM action_request WHERE id = %s", (action_id,)
+            "SELECT * FROM action_request WHERE id = %s AND tenant_id = %s",
+            (action_id, tenant_id),
         ).fetchone()
         return {**hasil, "eksekusi": eksekusi}
 
@@ -666,8 +748,10 @@ def simpan_penawaran(
             """
             INSERT INTO quotation
                 (action_id, nomor, pelanggan_nama, pelanggan_kontak, items,
-                 subtotal, diskon, total, file_path, sha256, created_by)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                 subtotal, diskon, total, file_path, sha256, created_by,
+                 tenant_id)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    (SELECT tenant_id FROM action_request WHERE id = %s))
             ON CONFLICT (action_id) DO NOTHING
             RETURNING *
             """,
@@ -683,6 +767,7 @@ def simpan_penawaran(
                 file_path,
                 sha256,
                 created_by,
+                action_id,
             ),
         ).fetchone()
         if not baris:
@@ -716,8 +801,9 @@ def simpan_jadwal(
             """
             INSERT INTO appointment
                 (action_id, pelanggan_nama, pelanggan_kontak, mulai, selesai,
-                 lokasi, catatan, ics_path, sha256, created_by)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                 lokasi, catatan, ics_path, sha256, created_by, tenant_id)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    (SELECT tenant_id FROM action_request WHERE id = %s))
             ON CONFLICT (action_id) DO NOTHING
             RETURNING *
             """,
@@ -732,6 +818,7 @@ def simpan_jadwal(
                 ics_path,
                 sha256,
                 created_by,
+                action_id,
             ),
         ).fetchone()
         if not baris:
@@ -748,8 +835,8 @@ def ambil_jadwal(action_id):
         ).fetchone()
 
 
-def slot_terpakai(mulai):
-    """True kalau sudah ada kunjungan yang mulai pada waktu yang sama.
+def slot_terpakai(mulai, tenant_id=DEFAULT_TENANT):
+    """True kalau sudah ada kunjungan tenant ini yang mulai pada waktu sama.
 
     Unique constraint di tabel tetap menjadi penjaga terakhir; fungsi ini
     hanya memberi pesan yang ramah sebelum INSERT dicoba.
@@ -757,7 +844,8 @@ def slot_terpakai(mulai):
     with koneksi() as conn:
         return (
             conn.execute(
-                "SELECT 1 FROM appointment WHERE mulai = %s", (mulai,)
+                "SELECT 1 FROM appointment WHERE mulai = %s AND tenant_id = %s",
+                (mulai, tenant_id),
             ).fetchone()
             is not None
         )
@@ -774,11 +862,12 @@ def ambil_atau_buat_outbound(action_id, event, url, idempotency_key, signature):
         return conn.execute(
             """
             INSERT INTO outbound_delivery
-                (action_id, event, url, idempotency_key, signature)
-            VALUES (%s, %s, %s, %s, %s)
+                (action_id, event, url, idempotency_key, signature, tenant_id)
+            VALUES (%s, %s, %s, %s, %s,
+                    (SELECT tenant_id FROM action_request WHERE id = %s))
             RETURNING *
             """,
-            (action_id, event, url, idempotency_key, signature),
+            (action_id, event, url, idempotency_key, signature, action_id),
         ).fetchone()
 
 
@@ -832,9 +921,14 @@ def _eksekusi_aksi(conn, aksi, aktor, note):
     deviasi_id = payload.get("deviation_id")
     if not isinstance(deviasi_id, int):
         raise ValueError("payload.deviation_id wajib berupa integer")
+    tenant_id = aksi.get("tenant_id") or DEFAULT_TENANT
 
     dev = conn.execute(
-        "SELECT * FROM deviation WHERE id = %s FOR UPDATE", (deviasi_id,)
+        """
+        SELECT * FROM deviation
+        WHERE id = %s AND tenant_id = %s FOR UPDATE
+        """,
+        (deviasi_id, tenant_id),
     ).fetchone()
     if not dev:
         raise ValueError(f"deviasi {deviasi_id} tidak ditemukan")
@@ -861,21 +955,26 @@ def _eksekusi_aksi(conn, aksi, aktor, note):
         SET status = 'resolved',
             resolved_at = now(),
             resolution_note = %s
-        WHERE id = %s
+        WHERE id = %s AND tenant_id = %s
         """,
-        (f"Ditutup lewat persetujuan aksi #{aksi['id']}: {note}", deviasi_id),
+        (
+            f"Ditutup lewat persetujuan aksi #{aksi['id']}: {note}",
+            deviasi_id,
+            tenant_id,
+        ),
     )
     conn.execute(
         """
         INSERT INTO deviation_follow_up
-            (deviation_id, author_email, note, status_from, status_to)
-        VALUES (%s, %s, %s, %s, 'resolved')
+            (deviation_id, author_email, note, status_from, status_to, tenant_id)
+        VALUES (%s, %s, %s, %s, 'resolved', %s)
         """,
         (
             deviasi_id,
             f"system:approval:{(aktor or {}).get('email')}",
             f"Aksi #{aksi['id']} disetujui: {note}",
             dev["status"],
+            tenant_id,
         ),
     )
     conn.execute(

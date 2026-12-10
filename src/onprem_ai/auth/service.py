@@ -44,15 +44,19 @@ def validasi_password(password):
         raise AuthError("Password terlalu mudah ditebak.")
 
 
-def buat_user(email, password, role):
+def buat_user(email, password, role, tenant_id="default"):
     email = (email or "").strip().lower()
     if not EMAIL_RE.match(email):
         raise AuthError("Format email tidak valid.")
     if role not in ROLE_SAH:
         raise AuthError(f"Role harus salah satu dari: {', '.join(ROLE_SAH)}")
+    try:
+        acl.validasi_tenant(tenant_id)
+    except ValueError as exc:
+        raise AuthError(str(exc)) from exc
     validasi_password(password)
     try:
-        return repo.buat_user(email, passwords.hash_password(password), role)
+        return repo.buat_user(email, passwords.hash_password(password), role, tenant_id)
     except Exception as exc:  # unique violation
         if "app_user_email_key" in str(exc) or "duplicate key" in str(exc):
             raise AuthError("Email sudah terdaftar.") from exc
@@ -76,12 +80,21 @@ def login(email, password, ip=None, user_agent=None):
     token = secrets.token_urlsafe(32)
     kedaluwarsa = datetime.now(UTC) + timedelta(hours=settings.SESSION_TTL_HOURS)
     repo.buat_sesi(
-        user["id"], _hash_token(token), kedaluwarsa, ip=ip, user_agent=user_agent
+        user["id"],
+        _hash_token(token),
+        kedaluwarsa,
+        ip=ip,
+        user_agent=user_agent,
+        tenant_id=user["tenant_id"],
     )
     return {
         "token": token,
         "expires_at": kedaluwarsa.isoformat(timespec="seconds"),
-        "user": {"email": user["email"], "role": user["role"]},
+        "user": {
+            "email": user["email"],
+            "role": user["role"],
+            "tenant_id": user["tenant_id"],
+        },
     }
 
 
@@ -95,6 +108,7 @@ def user_dari_token(token):
         "id": sesi["id"],
         "email": sesi["email"],
         "role": sesi["role"],
+        "tenant_id": sesi["tenant_id"],
         "tier": tier_dari_role(sesi["role"]),
         "expires_at": sesi["expires_at"],
     }

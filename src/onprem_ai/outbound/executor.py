@@ -117,7 +117,7 @@ def _jadwal(aksi, aktor):
         }
 
     data = appointment.validasi_jadwal(aksi.get("payload") or {})
-    if repository.slot_terpakai(data["mulai"]):
+    if repository.slot_terpakai(data["mulai"], aksi.get("tenant_id") or "default"):
         raise ValueError(
             f"slot {data['mulai'].isoformat()} sudah dipakai kunjungan lain"
         )

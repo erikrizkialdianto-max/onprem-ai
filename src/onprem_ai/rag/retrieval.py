@@ -151,11 +151,12 @@ def _nilai_chunk(chunk, istilah, bobot, total_bobot, sim_emb, sim_tfidf):
     }
 
 
-def retrieve(pertanyaan, k=4, user_tier=TANPA_ACL_EVAL):
+def retrieve(pertanyaan, k=4, user_tier=TANPA_ACL_EVAL, tenant_id=acl.DEFAULT_TENANT):
     """Hybrid retrieval: 55% embedding + 20% TF-IDF + 20% coverage + 5% judul.
 
     user_tier=TANPA_ACL_EVAL  -> semua chunk (hanya untuk evaluasi).
     user_tier diisi -> chunk di luar tier disaring dulu.
+    tenant_id       -> hanya chunk tenant ini yang pernah diskor.
     """
     d = _muat()
     model = _muat_model()
@@ -167,7 +168,8 @@ def retrieve(pertanyaan, k=4, user_tier=TANPA_ACL_EVAL):
             [
                 i
                 for i, c in enumerate(d["chunks"])
-                if acl.tier_dokumen(c["source"]) in boleh
+                if (c.get("tenant_id") or acl.DEFAULT_TENANT) == tenant_id
+                and acl.tier_dokumen(c["source"], tenant_id) in boleh
             ],
             dtype=int,
         )
@@ -196,11 +198,18 @@ def retrieve(pertanyaan, k=4, user_tier=TANPA_ACL_EVAL):
     return kandidat[:k]
 
 
-def retrieve_qdrant(pertanyaan, k=4, sumber_diizinkan=None, user_tier=TANPA_ACL_EVAL):
+def retrieve_qdrant(
+    pertanyaan,
+    k=4,
+    sumber_diizinkan=None,
+    user_tier=TANPA_ACL_EVAL,
+    tenant_id=acl.DEFAULT_TENANT,
+):
     """Sama seperti retrieve(), tapi kandidat vektor diambil dari Qdrant.
 
     user_tier        -> filter payload 'access_tier' di dalam query.
     sumber_diizinkan -> filter payload 'source_file' (pembatasan tambahan).
+    tenant_id        -> filter payload 'tenant_id' di dalam query.
     """
     from onprem_ai.rag import store as qdrant  # impor lokal: jalur numpy tetap
     #                                           jalan tanpa qdrant-client
@@ -212,7 +221,7 @@ def retrieve_qdrant(pertanyaan, k=4, sumber_diizinkan=None, user_tier=TANPA_ACL_
     v /= np.linalg.norm(v) + 1e-9
 
     batas = max(k * 5, 20)
-    titik = qdrant.cari(v, batas, user_tier, sumber_diizinkan)
+    titik = qdrant.cari(v, batas, user_tier, sumber_diizinkan, tenant_id)
     # E.15: peta ID->index chunk untuk akselerasi lookup di retrieve_qdrant
     peta = {c["id"]: i for i, c in enumerate(d["chunks"])}
 
@@ -228,7 +237,8 @@ def retrieve_qdrant(pertanyaan, k=4, sumber_diizinkan=None, user_tier=TANPA_ACL_
         titik = [
             p
             for p in titik
-            if acl.tier_dokumen(p.payload.get("source_file", "")) in boleh
+            if acl.tier_dokumen(p.payload.get("source_file", ""), tenant_id) in boleh
+            and (p.payload.get("tenant_id") or acl.DEFAULT_TENANT) == tenant_id
         ]
 
     # Buang titik yang tidak ada di index joblib (mis. Qdrant basi) supaya
@@ -354,6 +364,7 @@ def jawab(
     sumber_diizinkan=None,
     user_tier=acl.RESTRICTED,
     veto=None,
+    tenant_id=acl.DEFAULT_TENANT,
 ):
     """Ambil chunk teratas dan kembalikan sebagai jawaban bersitasi.
 
@@ -370,9 +381,9 @@ def jawab(
         raise ValueError("filter sumber_diizinkan hanya didukung backend='qdrant'")
 
     if backend == "qdrant":
-        hasil = retrieve_qdrant(pertanyaan, k, sumber_diizinkan, user_tier)
+        hasil = retrieve_qdrant(pertanyaan, k, sumber_diizinkan, user_tier, tenant_id)
     else:
-        hasil = retrieve(pertanyaan, k, user_tier)
+        hasil = retrieve(pertanyaan, k, user_tier, tenant_id)
 
     if not hasil or hasil[0]["skor"] < SKOR_MIN:
         kosong = _tidak_ditemukan("tidak ada chunk yang cukup relevan")
@@ -447,7 +458,7 @@ def jawab(
                 "sumber": sumber,
                 "bagian": h["chunk"]["heading"],
                 "chunk": h["chunk"]["id"],
-                "tier": acl.tier_dokumen(sumber),
+                "tier": acl.tier_dokumen(sumber, tenant_id),
                 "skor": round(h["skor"], 3),
             }
         )

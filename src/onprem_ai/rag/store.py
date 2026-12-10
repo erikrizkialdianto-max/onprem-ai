@@ -96,9 +96,12 @@ def _payload(chunk, hash_isi):
     return {
         "id": chunk["id"],
         "source_file": chunk["source"],
+        "tenant_id": chunk.get("tenant_id") or acl.DEFAULT_TENANT,
         "section_title": chunk["heading"],
         "content": chunk["text"],
-        "access_tier": acl.tier_dokumen(chunk["source"]),
+        "access_tier": acl.tier_dokumen(
+            chunk["source"], chunk.get("tenant_id") or acl.DEFAULT_TENANT
+        ),
         "index_hash": hash_isi,
     }
 
@@ -190,6 +193,11 @@ def bangun(paksa=False):
                 field_name="access_tier",
                 field_schema="keyword",
             )
+            c.create_payload_index(
+                collection_name=baru,
+                field_name="tenant_id",
+                field_schema="keyword",
+            )
         except Exception as e:  # noqa: BLE001
             print(f"  (catatan) indeks payload tidak dibuat: {e}")
     else:
@@ -231,12 +239,14 @@ def ada(nama=None):
     return _ada(klien(), nama or KOLEKSI)
 
 
-def cari(vektor, batas, user_tier, sumber_diizinkan=None):
+def cari(vektor, batas, user_tier, sumber_diizinkan=None, tenant_id=acl.DEFAULT_TENANT):
     """
     Cari vektor terdekat, difilter SEBELUM skor.
 
     user_tier       : "public" | "restricted" (wajib; tidak ada default longgar)
     sumber_diizinkan: opsional, daftar nama dokumen untuk pembatasan tambahan.
+    tenant_id       : tenant pemilik sesi. Dokumen tenant lain tidak pernah
+                      masuk kandidat, bukan dibuang setelah skor.
     """
     tier_diizinkan = list(acl.tier_terlihat(user_tier))
     c = klien()
@@ -249,7 +259,11 @@ def cari(vektor, batas, user_tier, sumber_diizinkan=None):
         FieldCondition(
             key="access_tier",
             match=MatchAny(any=tier_diizinkan),
-        )
+        ),
+        FieldCondition(
+            key="tenant_id",
+            match=MatchValue(value=tenant_id),
+        ),
     ]
     if sumber_diizinkan:
         must.append(
@@ -269,12 +283,11 @@ def cari(vektor, batas, user_tier, sumber_diizinkan=None):
     return hasil.points
 
 
-def set_tier_dokumen(source_file, access_tier):
+def set_tier_dokumen(source_file, access_tier, tenant_id=acl.DEFAULT_TENANT):
     """Sinkronkan `access_tier` di payload Qdrant tanpa re-embedding.
 
-    Mengembalikan jumlah titik yang ikut berubah. Dipanggil setelah
-    PostgreSQL diubah; payload lama tidak boleh dibiarkan menjadi sumber
-    kebenaran kedua.
+    Filter memakai tenant + source_file; dokumen bernama sama di tenant lain
+    tidak ikut berubah.
     """
     c = klien()
     if not _ada(c, KOLEKSI):
@@ -282,7 +295,10 @@ def set_tier_dokumen(source_file, access_tier):
             f"Koleksi '{KOLEKSI}' belum ada. Jalankan: python -m onprem_ai ingest"
         )
     saring = Filter(
-        must=[FieldCondition(key="source_file", match=MatchValue(value=source_file))]
+        must=[
+            FieldCondition(key="source_file", match=MatchValue(value=source_file)),
+            FieldCondition(key="tenant_id", match=MatchValue(value=tenant_id)),
+        ]
     )
     c.set_payload(
         collection_name=KOLEKSI,

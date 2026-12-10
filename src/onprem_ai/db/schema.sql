@@ -302,3 +302,78 @@ ALTER TABLE quotation           ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL
 ALTER TABLE appointment         ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
 ALTER TABLE outbound_delivery   ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
 ALTER TABLE login_failure       ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
+
+-- --- Migrasi kunci unik multi-tenant ---------------------------------------
+-- Satu instance boleh melayani beberapa tenant. Nama dokumen dan nomor
+-- penawaran boleh sama di tenant berbeda, jadi kuncinya harus gabungan.
+-- Blok DO mengecek bentuk constraint lebih dulu supaya idempoten.
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        WHERE t.relname = 'document' AND c.contype = 'p'
+          AND pg_get_constraintdef(c.oid) LIKE '%tenant_id%'
+    ) THEN
+        ALTER TABLE document DROP CONSTRAINT IF EXISTS document_pkey;
+        ALTER TABLE document ADD CONSTRAINT document_pkey
+            PRIMARY KEY (tenant_id, source_file);
+    END IF;
+END $$;
+
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        WHERE t.relname = 'quotation' AND c.contype = 'u'
+          AND pg_get_constraintdef(c.oid) = 'UNIQUE (nomor)'
+    ) THEN
+        ALTER TABLE quotation DROP CONSTRAINT quotation_nomor_key;
+        ALTER TABLE quotation ADD CONSTRAINT quotation_tenant_nomor_key
+            UNIQUE (tenant_id, nomor);
+    END IF;
+END $$;
+
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        WHERE t.relname = 'appointment' AND c.contype = 'u'
+          AND pg_get_constraintdef(c.oid) = 'UNIQUE (mulai)'
+    ) THEN
+        ALTER TABLE appointment DROP CONSTRAINT appointment_mulai_key;
+        ALTER TABLE appointment ADD CONSTRAINT appointment_tenant_mulai_key
+            UNIQUE (tenant_id, mulai);
+    END IF;
+END $$;
+
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        WHERE t.relname = 'outbound_delivery' AND c.contype = 'u'
+          AND pg_get_constraintdef(c.oid) = 'UNIQUE (idempotency_key)'
+    ) THEN
+        ALTER TABLE outbound_delivery
+            DROP CONSTRAINT outbound_delivery_idempotency_key_key;
+        ALTER TABLE outbound_delivery
+            ADD CONSTRAINT outbound_delivery_tenant_key_key
+            UNIQUE (tenant_id, idempotency_key);
+    END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_document_tenant_tier
+    ON document (tenant_id, access_tier);
+CREATE INDEX IF NOT EXISTS idx_app_user_tenant
+    ON app_user (tenant_id);
+CREATE INDEX IF NOT EXISTS idx_audit_event_tenant_ts
+    ON audit_event (tenant_id, ts DESC);
+CREATE INDEX IF NOT EXISTS idx_compliance_check_tenant_ts
+    ON compliance_check (tenant_id, ts DESC);
+CREATE INDEX IF NOT EXISTS idx_action_request_tenant_status
+    ON action_request (tenant_id, status);

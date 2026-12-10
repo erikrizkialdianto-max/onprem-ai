@@ -9,6 +9,7 @@ Jalankan:  python -m onprem_ai ingest
 """
 
 import re
+from pathlib import Path
 
 import joblib
 import numpy as np
@@ -16,6 +17,7 @@ from model2vec import StaticModel
 from sklearn.feature_extraction.text import TfidfVectorizer
 
 from onprem_ai import settings
+from onprem_ai.rag import acl
 
 DOCS = settings.DOCS_DIR
 STORE = settings.INDEX_PATH
@@ -25,11 +27,34 @@ MAKS_KARAKTER = 700
 OVERLAP = 120
 
 
-def baca_dokumen():
+def direktori_tenant(tenant_id=acl.DEFAULT_TENANT, docs_dir=None):
+    """Folder dokumen satu tenant.
+
+    Konvensi: tenant `default` memakai `data/docs` apa adanya (kompatibel
+    dengan instalasi lama). Tenant lain memakai `data/docs/tenants/<id>`.
+    Folder terpisah mencegah file satu tenant ikut terindeks sebagai tenant
+    lain hanya karena kebetulan berada di root yang sama.
+    """
+    dasar = Path(docs_dir) if docs_dir else DOCS
+    if tenant_id == acl.DEFAULT_TENANT:
+        return dasar
+    khusus = dasar / "tenants" / tenant_id
+    if khusus.is_dir():
+        return khusus
+    if docs_dir:
+        return dasar
+    raise SystemExit(
+        f"Folder dokumen tenant '{tenant_id}' tidak ada: {khusus}. "
+        "Buat folder itu, atau jalankan ingest dengan --docs <path>."
+    )
+
+
+def baca_dokumen(docs_dir=None, tenant_id=acl.DEFAULT_TENANT):
+    dasar = direktori_tenant(tenant_id, docs_dir)
     hasil = []
-    for p in sorted(DOCS.glob("**/*")):
+    for p in sorted(dasar.glob("**/*")):
         if p.suffix.lower() in {".md", ".txt"}:
-            sumber = p.relative_to(DOCS).as_posix()
+            sumber = p.relative_to(dasar).as_posix()
             hasil.append((sumber, p.read_text(encoding="utf-8")))
     return hasil
 
@@ -123,23 +148,27 @@ def pecah_bagian(judul, baris, maks=MAKS_KARAKTER, overlap=OVERLAP):
     return chunks
 
 
-def bangun_index():
-    dokumen = baca_dokumen()
+def bangun_index(tenant_id=acl.DEFAULT_TENANT, docs_dir=None):
+    acl.validasi_tenant(tenant_id)
+    dokumen = baca_dokumen(docs_dir, tenant_id)
     if not dokumen:
-        raise SystemExit(f"Tidak ada dokumen di {DOCS}")
+        raise SystemExit(f"Tidak ada dokumen untuk tenant '{tenant_id}'")
 
     chunks = []
     for sumber, teks in dokumen:
         # Penomoran harus unik per dokumen. Sebelumnya nomor reset di setiap
         # judul, sehingga beberapa chunk berbagi id yang sama
         # (mis. faq_operasional.md#0) dan lookup berdasarkan id jadi salah.
+        # `tenant_id::` membuat dua tenant dengan nama file sama tidak
+        # bertabrakan di index maupun payload Qdrant.
         nomor = 0
         for judul, baris in bagian_markdown(teks):
             for potongan in pecah_bagian(judul, baris):
                 chunks.append(
                     {
-                        "id": f"{sumber}#{nomor}",
+                        "id": f"{tenant_id}::{sumber}#{nomor}",
                         "source": sumber,
+                        "tenant_id": tenant_id,
                         "heading": judul,
                         "text": potongan,
                     }
@@ -170,6 +199,7 @@ def bangun_index():
     )
 
     print("=== INGEST SELESAI ===")
+    print(f"Tenant    : {tenant_id}")
     print(f"Dokumen   : {len(dokumen)}")
     print(f"Chunk     : {len(chunks)}")
     print(f"Embedding : {embeddings.shape[0]} x {embeddings.shape[1]}")

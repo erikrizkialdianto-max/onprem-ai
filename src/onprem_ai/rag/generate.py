@@ -178,7 +178,7 @@ def _tolak(mulai, alasan=None):
     return keluaran
 
 
-def _susun_sitasi(hasil):
+def _susun_sitasi(hasil, tenant_id):
     sitasi, terlihat = [], set()
     for h in hasil:
         if h["skor"] < SKOR_MIN:
@@ -192,7 +192,7 @@ def _susun_sitasi(hasil):
                 "sumber": sumber,
                 "bagian": h["chunk"]["heading"],
                 "chunk": h["chunk"]["id"],
-                "tier": acl.tier_dokumen(sumber),
+                "tier": acl.tier_dokumen(sumber, tenant_id),
                 "skor": round(h["skor"], 3),
             }
         )
@@ -201,7 +201,9 @@ def _susun_sitasi(hasil):
     return sitasi
 
 
-def _catat_audit(pertanyaan, pengguna, channel, outcome, reason, sitasi, skor, mulai):
+def _catat_audit(
+    pertanyaan, pengguna, channel, outcome, reason, sitasi, skor, mulai, tenant_id
+):
     # E.16: Redaksi pertanyaan sebelum dicatat ke audit, supaya token/kredensial
     # yang disematkan pengguna tidak menyimpel ke log/ tabel audit.
     pertanyaan_terdaksi, _ = acl.redaksi(pertanyaan)
@@ -215,18 +217,19 @@ def _catat_audit(pertanyaan, pengguna, channel, outcome, reason, sitasi, skor, m
         top_score=skor or None,
         latency_ms=int((time.perf_counter() - mulai) * 1000),
         channel=channel,
+        tenant_id=tenant_id,
     )
 
 
-def _periksa_topik(pertanyaan, k, tier):
+def _periksa_topik(pertanyaan, k, tier, tenant_id):
     """Retrieval + cek topik. Kembalikan (hasil, keluaran_penolakan|None)."""
-    hasil = retrieve(pertanyaan, k, tier)
+    hasil = retrieve(pertanyaan, k, tier, tenant_id)
     if not hasil or hasil[0]["skor"] < SKOR_MIN:
         return hasil, "skor di bawah ambang"
 
     # Veto final sebelum model menulis apa pun: payload Qdrant bisa tertinggal
     # kalau tier diubah tanpa re-ingest, jadi PostgreSQL diperiksa ulang.
-    alasan_veto = acl.veto_akhir({h["chunk"]["source"] for h in hasil}, tier)
+    alasan_veto = acl.veto_akhir({h["chunk"]["source"] for h in hasil}, tier, tenant_id)
     if alasan_veto:
         return hasil, alasan_veto
 
@@ -236,30 +239,45 @@ def _periksa_topik(pertanyaan, k, tier):
 
 
 def jawab_llm(
-    pertanyaan, k=MAKS_KONTEKS, user_tier=None, *, pengguna=None, channel="api"
+    pertanyaan,
+    k=MAKS_KONTEKS,
+    user_tier=None,
+    *,
+    pengguna=None,
+    channel="api",
+    tenant_id=None,
 ):
     """Retrieval + cek kelayakan + jawaban LLM + sitasi dari metadata.
 
     user_tier="public" membatasi konteks ke dokumen publik SEBELUM model
     dipanggil, jadi dokumen restricted tidak pernah menjadi bagian prompt.
+    tenant_id berasal dari akun, bukan dari body/header.
     """
     mulai = time.perf_counter()
     tier = acl.validasi_tier(user_tier or acl.PUBLIC)
+    tenant = tenant_id or (pengguna or {}).get("tenant_id") or acl.DEFAULT_TENANT
+    acl.validasi_tenant(tenant)
     pertanyaan = (pertanyaan or "").strip()
 
     alasan = acl.periksa_input(pertanyaan)
     if alasan:
-        _catat_audit(pertanyaan, pengguna, channel, "blocked", alasan, [], 0, mulai)
+        _catat_audit(
+            pertanyaan, pengguna, channel, "blocked", alasan, [], 0, mulai, tenant
+        )
         return _tolak(mulai, alasan)
 
     try:
-        hasil, alasan = _periksa_topik(pertanyaan, k, tier)
+        hasil, alasan = _periksa_topik(pertanyaan, k, tier, tenant)
     except RuntimeError as exc:
-        _catat_audit(pertanyaan, pengguna, channel, "error", str(exc), [], 0, mulai)
+        _catat_audit(
+            pertanyaan, pengguna, channel, "error", str(exc), [], 0, mulai, tenant
+        )
         raise
 
     if alasan:
-        _catat_audit(pertanyaan, pengguna, channel, "not_found", alasan, [], 0, mulai)
+        _catat_audit(
+            pertanyaan, pengguna, channel, "not_found", alasan, [], 0, mulai, tenant
+        )
         return _tolak(mulai)
 
     # Gerbang answerability: tolak jika question subjektif durasi tidak punya bukti di konteks
@@ -288,9 +306,11 @@ def jawab_llm(
         )
         return _tolak(mulai)
 
-    sitasi = _susun_sitasi(hasil)
+    sitasi = _susun_sitasi(hasil, tenant)
     skor = round(hasil[0]["skor"], 3)
-    _catat_audit(pertanyaan, pengguna, channel, "answered", None, sitasi, skor, mulai)
+    _catat_audit(
+        pertanyaan, pengguna, channel, "answered", None, sitasi, skor, mulai, tenant
+    )
 
     return {
         "ok": True,
@@ -331,26 +351,33 @@ def alirkan_llm(
     mulai = time.perf_counter()
     tier = acl.validasi_tier(user_tier or acl.PUBLIC)
     pertanyaan = (pertanyaan or "").strip()
+    tenant = (pengguna or {}).get("tenant_id") or acl.DEFAULT_TENANT
 
     alasan = acl.periksa_input(pertanyaan)
     if alasan:
-        _catat_audit(pertanyaan, pengguna, channel, "blocked", alasan, [], 0, mulai)
+        _catat_audit(
+            pertanyaan, pengguna, channel, "blocked", alasan, [], 0, mulai, tenant
+        )
         yield {"event": "selesai", "data": _tolak(mulai, alasan)}
         return
 
     try:
-        hasil, alasan = _periksa_topik(pertanyaan, k, tier)
+        hasil, alasan = _periksa_topik(pertanyaan, k, tier, tenant)
     except RuntimeError as exc:
-        _catat_audit(pertanyaan, pengguna, channel, "error", str(exc), [], 0, mulai)
+        _catat_audit(
+            pertanyaan, pengguna, channel, "error", str(exc), [], 0, mulai, tenant
+        )
         yield {"event": "galat", "data": {"pesan": str(exc)}}
         return
 
     if alasan:
-        _catat_audit(pertanyaan, pengguna, channel, "not_found", alasan, [], 0, mulai)
+        _catat_audit(
+            pertanyaan, pengguna, channel, "not_found", alasan, [], 0, mulai, tenant
+        )
         yield {"event": "selesai", "data": _tolak(mulai)}
         return
 
-    sitasi = _susun_sitasi(hasil)
+    sitasi = _susun_sitasi(hasil, tenant)
     skor = round(hasil[0]["skor"], 3)
     yield {
         "event": "meta",
@@ -383,7 +410,15 @@ def alirkan_llm(
                 token["output"] = data.get("eval_count") or 0
     except RuntimeError as exc:
         _catat_audit(
-            pertanyaan, pengguna, channel, "error", str(exc), sitasi, skor, mulai
+            pertanyaan,
+            pengguna,
+            channel,
+            "error",
+            str(exc),
+            sitasi,
+            skor,
+            mulai,
+            tenant,
         )
         yield {"event": "galat", "data": {"pesan": str(exc)}}
         return
@@ -404,11 +439,14 @@ def alirkan_llm(
             sitasi,
             skor,
             mulai,
+            tenant,
         )
         yield {"event": "selesai", "data": _tolak(mulai)}
         return
 
-    _catat_audit(pertanyaan, pengguna, channel, "answered", None, sitasi, skor, mulai)
+    _catat_audit(
+        pertanyaan, pengguna, channel, "answered", None, sitasi, skor, mulai, tenant
+    )
     yield {
         "event": "selesai",
         "data": {

@@ -33,6 +33,13 @@ def _path(env, default):
     return Path(os.environ.get(env) or default).expanduser().resolve()
 
 
+# --- Multi-tenant ----------------------------------------------------------
+# Tenant diturunkan dari akun user saat login. Nilai default menjaga satu
+# instalasi lama tetap berjalan tanpa migrasi data. Format dibatasi supaya
+# tenant tidak bisa dipakai untuk menyuntikkan nama koleksi/path.
+DEFAULT_TENANT = "default"
+TENANT_RE = r"^[a-z0-9][a-z0-9_-]{0,31}$"
+
 # --- Direktori -------------------------------------------------------------
 
 DATA_DIR = _path("DATA_DIR", ROOT / "data")

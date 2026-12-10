@@ -36,6 +36,7 @@ def ask(
     k=4,
     *,
     pengguna=None,
+    tenant_id=acl.DEFAULT_TENANT,
     channel="api",
     catat_audit=True,
 ):
@@ -43,10 +44,12 @@ def ask(
     Jawab satu pertanyaan dengan ACL ketat.
 
     user_tier default "public" (fail-closed). Tier berasal dari role user yang
-    sudah diautentikasi, bukan dari body request.
+    sudah diautentikasi, bukan dari body request. tenant_id berasal dari akun,
+    bukan dari header/body, dan memfilter dokumen + payload Qdrant.
     """
     mulai = time.perf_counter()
     tier = acl.validasi_tier(user_tier)
+    acl.validasi_tenant(tenant_id)
     pertanyaan = (pertanyaan or "").strip()
     email = (pengguna or {}).get("email")
     role = (pengguna or {}).get("role")
@@ -67,6 +70,7 @@ def ask(
                 top_score=hasil["skor_teratas"] or None,
                 latency_ms=hasil["latency_ms"],
                 channel=channel,
+                tenant_id=tenant_id,
             )
         return hasil
 
@@ -87,6 +91,7 @@ def ask(
             backend="qdrant",
             user_tier=tier,
             veto=acl.veto_akhir,
+            tenant_id=tenant_id,
         )
     except RuntimeError as exc:
         # Infrastruktur belum siap: jangan menyamar sebagai "tidak ditemukan".

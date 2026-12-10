@@ -27,6 +27,7 @@ import re
 PUBLIC = "public"
 RESTRICTED = "restricted"
 TIER_SAH = (PUBLIC, RESTRICTED)
+DEFAULT_TENANT = "default"
 
 # Dipakai kalau PostgreSQL tidak dikonfigurasi (mis. menjalankan skrip evaluasi
 # kualitas tanpa database). Aplikasi HTTP selalu memuat kebijakan dari tabel
@@ -46,17 +47,18 @@ STATIC_POLICY = {
     "harga_distributor.md": RESTRICTED,
 }
 
-_tier_map = dict(STATIC_POLICY)
+# Peta tier per tenant. Nama file boleh sama di dua tenant (mis. produk.md)
+# dengan tier berbeda, jadi satu peta global akan mencampur kebijakan.
+_tier_map = {DEFAULT_TENANT: dict(STATIC_POLICY)}
 
 
-def set_tier_map(mapping):
-    """Ganti sumber kebijakan tier (mis. hasil query tabel document)."""
-    _tier_map.clear()
-    _tier_map.update(mapping or {})
+def set_tier_map(mapping, tenant_id=DEFAULT_TENANT):
+    """Ganti sumber kebijakan tier satu tenant (mis. hasil query document)."""
+    _tier_map[tenant_id] = dict(mapping or {})
 
 
-def tier_map():
-    return dict(_tier_map)
+def tier_map(tenant_id=DEFAULT_TENANT):
+    return dict(_tier_map.get(tenant_id, STATIC_POLICY))
 
 
 ALASAN_INJEKSI = "permintaan mengubah instruksi sistem"
@@ -69,9 +71,28 @@ PESAN_TOLAK = (
 )
 
 
-def tier_dokumen(sumber):
-    """Tier sebuah dokumen. Default restricted supaya dokumen baru tidak bocor."""
-    return _tier_map.get(sumber, DEFAULT_TIER)
+def tier_dokumen(sumber, tenant_id=DEFAULT_TENANT):
+    """Tier sebuah dokumen pada satu tenant.
+
+    Default restricted supaya dokumen/tenant baru tidak bocor.
+    """
+    peta = _tier_map.get(tenant_id)
+    if peta is None:
+        # Tenant belum dimuat: jangan menebak, fail-closed.
+        return DEFAULT_TIER
+    return peta.get(sumber, DEFAULT_TIER)
+
+
+def validasi_tenant(tenant_id):
+    """Validasi bentuk tenant_id. Dipakai saat membuat akun dan filter query."""
+    from onprem_ai import settings
+
+    if not tenant_id or not re.match(settings.TENANT_RE, tenant_id):
+        raise ValueError(
+            f"tenant_id tidak sah: {tenant_id!r}. "
+            "Gunakan huruf kecil, angka, '-' atau '_' (maks 32 karakter)."
+        )
+    return tenant_id
 
 
 def validasi_tier(user_tier):
