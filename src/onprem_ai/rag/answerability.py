@@ -293,6 +293,7 @@ _SINONIM = {
     "memulihkan": ("pulihkan", "tarik"),
     "survei": ("kunjungan",),
     "izin": ("persetujuan", "setuju"),
+    "eceran": ("toko",),
 }
 
 
