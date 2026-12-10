@@ -116,7 +116,9 @@ def buat_data():
 
 def _pasangan(butir, d):
     """Ambil kandidat + label untuk satu pertanyaan latih."""
-    semua = rag.retrieve(butir["pertanyaan"], len(d["chunks"]), user_tier=TANPA_ACL_EVAL)
+    semua = rag.retrieve(
+        butir["pertanyaan"], len(d["chunks"]), user_tier=TANPA_ACL_EVAL
+    )
     kandidat = semua[:KANDIDAT]
     gold = butir["chunk_id"]
     if gold and all(k["chunk"]["id"] != gold for k in kandidat):

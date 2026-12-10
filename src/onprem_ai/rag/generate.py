@@ -265,7 +265,16 @@ def jawab_llm(
     # Gerbang answerability: tolak jika question subjektif durasi tidak punya bukti di konteks
     alasan_abaikan = answerability.periksa(pertanyaan, [_susun_konteks(hasil)])
     if alasan_abaikan:
-        _catat_audit(pertanyaan, pengguna, channel, "not_answerability", alasan_abaikan, [], 0, mulai)
+        _catat_audit(
+            pertanyaan,
+            pengguna,
+            channel,
+            "not_answerability",
+            alasan_abaikan,
+            [],
+            0,
+            mulai,
+        )
         return _tolak(mulai)
 
     data = _panggil_ollama(

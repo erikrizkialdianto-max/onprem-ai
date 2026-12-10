@@ -1,8 +1,9 @@
 """
-MCP server (stdio) yang membungkus service layer onprem-ai.
+MCP server yang membungkus service layer onprem-ai.
 
 Jalankan:
     python -m onprem_ai mcp
+    python -m onprem_ai mcp --transport streamable-http --host 127.0.0.1 --port 8799
     # atau, setelah paket terpasang:
     onprem-ai-mcp
 
@@ -19,8 +20,9 @@ Token tetap diverifikasi ke tabel session; tier selalu berasal dari token,
 bukan dari argumen tool.
 
 Batas jujur:
-- Ini transport stdio untuk agen lokal (Claude Desktop, OpenCode, dsb.).
-  Belum ada OAuth, rate limit per agen, atau multi-tenant isolation.
+- Transport: stdio (default), SSE, atau streamable-http. Belum ada OAuth;
+  autentikasi tetap token sesi. Rate limit token bucket per token sudah ada,
+  tetapi state-nya per proses (bukan lintas worker).
 - Token terlihat oleh klien MCP dan model. Pakai akun demo/terbatas, jangan
   token admin produksi.
 - ``propose_automated_action`` tidak menjalankan aksi apa pun; executor tetap
@@ -29,11 +31,13 @@ Batas jujur:
 
 from __future__ import annotations
 
+import argparse
+import hashlib
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from onprem_ai import __version__, settings
+from onprem_ai import __version__, ratelimit, settings
 from onprem_ai.auth import service as auth
 from onprem_ai.compliance import approval
 from onprem_ai.db import connection, repository
@@ -67,6 +71,17 @@ mcp = MCPServer(
 )
 
 
+_pembatas = ratelimit.TokenBucket(
+    rate_per_menit=settings.MCP_RATE_PER_MINUTE,
+    burst=settings.MCP_RATE_BURST,
+)
+
+
+def _kunci_laju(token: str) -> str:
+    """Kunci bucket: hash token, bukan token mentah (jangan simpan rahasia)."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
+
+
 def _pengguna(token: str) -> dict:
     """Verifikasi token dan kembalikan identitas + tier. Fail-closed."""
     if not settings.DATABASE_URL:
@@ -74,6 +89,13 @@ def _pengguna(token: str) -> dict:
     token = (token or "").strip()
     if not token:
         raise Gagal("Token wajib diisi.")
+
+    # Batasi sebelum lookup database: token palsu pun tidak bisa dipakai
+    # untuk brute force tanpa terkena kuota.
+    diizinkan, tunggu = _pembatas.izinkan(_kunci_laju(token))
+    if not diizinkan:
+        raise Gagal(f"Terlalu banyak permintaan. Coba lagi dalam {tunggu:.0f} detik.")
+
     user = auth.user_dari_token(token)
     if not user:
         raise Gagal("Token tidak valid atau sesi sudah berakhir.")
@@ -216,8 +238,31 @@ def propose_automated_action(
         return _hasil_gagal(exc)
 
 
-def main() -> None:
-    """Titik masuk console script `onprem-ai-mcp`."""
+def main(argv: list[str] | None = None) -> None:
+    """Titik masuk console script `onprem-ai-mcp`.
+
+    Transport:
+        --transport stdio            (default; klien lokal seperti Claude Desktop)
+        --transport sse              (HTTP lama)
+        --transport streamable-http  (HTTP modern, butuh --host/--port)
+
+    HTTP tidak menambahkan autentikasi sendiri: setiap tool tetap mewajibkan
+    token sesi. Jangan expose port ini ke internet publik.
+    """
+    parser = argparse.ArgumentParser(
+        prog="onprem-ai-mcp", description="MCP server onprem-ai"
+    )
+    parser.add_argument(
+        "--transport",
+        choices=("stdio", "sse", "streamable-http"),
+        default="stdio",
+    )
+    parser.add_argument("--host", default=settings.MCP_HTTP_HOST)
+    parser.add_argument("--port", type=int, default=settings.MCP_HTTP_PORT)
+    # parse_known_args supaya aman dipanggil dari test runner yang menyisipkan
+    # argumennya sendiri.
+    args, _ = parser.parse_known_args(argv)
+
     if not settings.DATABASE_URL:
         raise SystemExit(
             "DATABASE_URL wajib diisi untuk MCP server. Lihat .env.example."
@@ -229,7 +274,10 @@ def main() -> None:
         )
     acl.set_tier_map(repository.dokumen_tier())
     try:
-        mcp.run("stdio")
+        if args.transport == "stdio":
+            mcp.run("stdio")
+        else:
+            mcp.run(args.transport, host=args.host, port=args.port)
     finally:
         # Lepaskan Qdrant lokal supaya direktori storage/qdrant tidak terkunci
         # setelah klien MCP keluar.

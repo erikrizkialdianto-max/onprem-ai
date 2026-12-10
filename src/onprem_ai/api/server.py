@@ -653,6 +653,7 @@ def intake_lead(
     """
     # 1. Klasifikasi
     from onprem_ai.nlp import model as nlp
+
     klasifikasi = nlp.klasifikasi(teks)
     label = klasifikasi.get("label", "follow_up")
 

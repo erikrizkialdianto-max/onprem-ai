@@ -84,3 +84,123 @@ teks,label
 "Pemilik tidak mau menerima sales baru dari distributor mana pun.",tidak_minat
 "Toko pindah dan alamat barunya tidak diketahui.",tidak_minat
 "Ditolak karena segmentasi produk tidak cocok.",tidak_minat
+"Pemilik setuju ambil 15 sak mortar untuk proyek perumahan.",closing
+"Order dikonfirmasi lewat telepon, barang diambil sendiri oleh toko.",closing
+"Toko meneken surat pesanan untuk 30 karton paku kayu.",closing
+"Deal pembelian cat 20 kg sebanyak 12 kaleng dengan pembayaran transfer.",closing
+"Pemilik langsung bayar tunai dan minta barang dikirim sore ini.",closing
+"Kesepakatan tercapai untuk suplai bulanan kawat bendrat.",closing
+"Toko mengambil paket display lengkap untuk grand opening minggu depan.",closing
+"PO resmi sudah diterima bagian gudang kami.",closing
+"Langganan baru disepakati dengan minimal order dua juta per bulan.",closing
+"Owner menyetujui penawaran dan meminta invoice segera dibuat.",closing
+"Closing pertama untuk produk selang air di toko cabang.",closing
+"Toko sepakat menaikkan kuota order dari satu menjadi tiga palet.",closing
+"Pembayaran DP diterima dan sisa dibayar saat barang tiba.",closing
+"Kepala toko memesan ulang produk yang sama untuk stok bulan depan.",closing
+"Kontrak kerja sama setahun sudah ditandatangani kedua pihak.",closing
+"Order perdana masuk setelah demo produk di depan pemilik.",closing
+"Toko memutuskan pindah ke produk kita dan langsung order.",closing
+"Pengiriman pertama dijadwalkan Kamis setelah pembayaran lunas.",closing
+"Pemilik minta tambahan rak display karena penjualan naik.",closing
+"Semua item dalam penawaran disetujui tanpa negosiasi tambahan.",closing
+"Toko mengambil stok awal senilai lima juta rupiah.",closing
+"Repeat order datang lebih cepat karena stok cepat habis.",closing
+"Owner sudah transfer dan meminta resi pengiriman.",closing
+"Kesepakatan harga final dan jadwal kirim sudah dikunci.",closing
+"Pemilik minta waktu seminggu untuk menghitung kebutuhan stok.",follow_up
+"Kirim contoh produk dan daftar harga lewat email besok.",follow_up
+"Akan dikabari setelah rapat pengurus toko hari Sabtu.",follow_up
+"Perlu kunjungan kedua untuk bertemu kepala gudang.",follow_up
+"Minta diingatkan lagi tanggal satu bulan depan.",follow_up
+"Toko sedang renovasi, follow up setelah selesai.",follow_up
+"Pemilik ingin melihat sampel sebelum memberi keputusan.",follow_up
+"Tunggu persetujuan dari pemilik cabang pusat.",follow_up
+"Jadwalkan presentasi produk untuk tim pembelian minggu depan.",follow_up
+"Minta proposal tertulis sebelum dibahas dengan pemilik.",follow_up
+"Belum ada keputusan, hubungi kembali dua minggu lagi.",follow_up
+"Perlu melengkapi data kredit sebelum order diproses.",follow_up
+"Owner minta dikirim katalog via WhatsApp.",follow_up
+"Akan menghubungi kami setelah mengecek stok gudang.",follow_up
+"Perlu konfirmasi jadwal kunjungan karena pemilik sering keluar.",follow_up
+"Toko minta waktu untuk membandingkan beberapa penawaran.",follow_up
+"Follow up setelah gajian karyawan bulan depan.",follow_up
+"Pemilik sedang dinas luar kota, janji bertemu minggu depan.",follow_up
+"Kirim ulang penawaran karena yang lama hilang.",follow_up
+"Minta demo ulang dengan produk ukuran lebih besar.",follow_up
+"Perlu survei lokasi gudang sebelum pengiriman pertama.",follow_up
+"Toko menunda keputusan sampai musim pembangunan dimulai.",follow_up
+"Hubungi kembali setelah lebaran untuk membahas kerja sama.",follow_up
+"Bagian pembelian minta spesifikasi teknis lengkap.",follow_up
+"Penawaran kita masih lebih mahal dari distributor langganan mereka.",harga
+"Owner minta potongan sepuluh persen untuk pembelian pertama.",harga
+"Harga dari supplier lain lebih rendah lima ratus per unit.",harga
+"Toko keberatan dengan biaya pengiriman yang terlalu tinggi.",harga
+"Minta harga khusus karena membeli dalam jumlah besar.",harga
+"Diskon yang diberikan belum menutup selisih dengan kompetitor.",harga
+"Pemilik menawar harga sampai batas tertentu sebelum setuju.",harga
+"Harga eceran di pasaran membuat margin toko terlalu kecil.",harga
+"Toko minta bonus tambahan agar harga terasa lebih murah.",harga
+"Kenaikan harga bahan baku membuat penawaran sulit diterima.",harga
+"Owner meminta skema pembayaran tempo tanpa bunga.",harga
+"Harga grosir kita dianggap belum kompetitif.",harga
+"Toko minta perbandingan harga per kemasan dan per palet.",harga
+"Nego ulang harga karena volume order bertambah.",harga
+"Pemilik ingin harga lama tetap berlaku untuk order berikutnya.",harga
+"Biaya kirim ke lokasi toko dianggap memberatkan.",harga
+"Toko meminta diskon akhir tahun khusus pelanggan setia.",harga
+"Selisih harga dengan produk sejenis terlalu jauh.",harga
+"Owner menolak harga awal dan meminta revisi penawaran.",harga
+"Minta harga distributor karena toko juga menjual grosir.",harga
+"Harga promosi kompetitor sedang menekan penjualan mereka.",harga
+"Toko meminta potongan tambahan untuk pembayaran tunai.",harga
+"Margin keuntungan tidak cukup jika memakai harga penawaran.",harga
+"Pemilik minta harga terkunci selama enam bulan.",harga
+"Toko masih setia dengan merek lama yang sudah bertahun-tahun.",kompetitor
+"Distributor pesaing menawarkan bonus rak display baru.",kompetitor
+"Produk kompetitor lebih laku di kalangan tukang di daerah ini.",kompetitor
+"Pemilik sudah menjadi agen tunggal merek lain.",kompetitor
+"Supplier lama memberi tempo pembayaran lebih panjang.",kompetitor
+"Kompetitor rutin mengadakan gathering untuk pemilik toko.",kompetitor
+"Merek pesaing sudah dikenal luas sehingga lebih mudah dijual.",kompetitor
+"Toko terikat perjanjian dengan distributor lain hingga akhir tahun.",kompetitor
+"Sales kompetitor datang dua kali seminggu ke toko ini.",kompetitor
+"Pesaing memberi jaminan ganti barang rusak tanpa syarat.",kompetitor
+"Owner merasa produk kompetitor lebih awet.",kompetitor
+"Kompetitor menyediakan pelatihan pemasangan gratis.",kompetitor
+"Toko hanya menyediakan rak khusus untuk merek pesaing.",kompetitor
+"Harga kompetitor lebih murah karena produksi lokal.",kompetitor
+"Pemilik sudah punya hubungan keluarga dengan supplier lama.",kompetitor
+"Program loyalitas pesaing memberi poin yang bisa ditukar.",kompetitor
+"Kompetitor membantu renovasi toko secara gratis.",kompetitor
+"Toko menganggap merek kita belum dikenal pelanggan.",kompetitor
+"Distributor lain menjanjikan kunjungan sales setiap hari.",kompetitor
+"Pesaing memberi target penjualan dengan insentif menarik.",kompetitor
+"Owner membandingkan kualitas produk kita dengan merek lama.",kompetitor
+"Merek pesaing punya iklan besar di televisi lokal.",kompetitor
+"Toko masih menyimpan stok besar dari supplier sebelumnya.",kompetitor
+"Kontrak eksklusif dengan pesaing baru berakhir tahun depan.",kompetitor
+"Pemilik menolak tegas dan meminta sales tidak datang lagi.",tidak_minat
+"Toko tidak menjual produk yang kami tawarkan.",tidak_minat
+"Pemilik sudah pensiun dan usahanya ditutup.",tidak_minat
+"Tidak ada tempat untuk menambah rak produk baru.",tidak_minat
+"Owner sedang fokus pada lini usaha lain.",tidak_minat
+"Toko hanya melayani pesanan proyek besar, bukan eceran.",tidak_minat
+"Pemilik tidak percaya dengan produk yang belum dikenal.",tidak_minat
+"Gudang penuh dan tidak ada rencana restock.",tidak_minat
+"Toko menolak karena sedang mengurangi persediaan.",tidak_minat
+"Alamat toko sudah berubah dan bangunan lama kosong.",tidak_minat
+"Pemilik tidak mau menerima tamu tanpa janji.",tidak_minat
+"Kebutuhan produk sudah dipenuhi supplier lain sepenuhnya.",tidak_minat
+"Toko sedang dalam proses penutupan usaha.",tidak_minat
+"Owner menyatakan tidak ada anggaran sama sekali.",tidak_minat
+"Produk yang ditawarkan tidak sesuai dengan segmentasi toko.",tidak_minat
+"Pemilik menolak karena khawatir barang tidak laku.",tidak_minat
+"Toko tidak mau menambah merek baru tahun ini.",tidak_minat
+"Telepon tidak diangkat dan pesan tidak dibalas.",tidak_minat
+"Pemilik meminta namanya dihapus dari daftar kunjungan.",tidak_minat
+"Toko hanya menjual bahan bangunan berat, bukan perlengkapan.",tidak_minat
+"Owner sudah punya komitmen dengan koperasi setempat.",tidak_minat
+"Tidak ada karyawan yang bisa menerima barang.",tidak_minat
+"Pemilik menolak karena pengalaman buruk dengan distributor sebelumnya.",tidak_minat
+"Toko akan pindah ke luar kota bulan depan.",tidak_minat

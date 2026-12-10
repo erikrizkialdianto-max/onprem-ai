@@ -1,7 +1,7 @@
 # On-Prem AI
 
 **Executive Summary (English):**
-On-Prem AI is a fully self-contained document assistant running entirely on-premise. It answers questions from SOPs, safety policies, product catalogs, and FAQs with citations, tier-based access control (public/restricted/admin), and full audit logging. No data, questions, or credentials are sent to third-party APIs. It uses static 256-dimensional embeddings + TF-IDF (CPU-only, zero-cloud) and is designed to replace manual searching through shared drives with a single endpoint, measured answers, and access guarantees independent of user honesty. Key capabilities: MCP Server stdio for agent tooling (Claude Desktop, OpenCode), lead/message classification into 5 categories (closing/follow_up/harga/kompetitor/tidak_minat), and human-in-the-loop outbound workflows: PDF quotes (.fpdf2), calendar scheduling (.ics RFC 5545), and HMAC-signed webhooks with allowlist + idempotency.
+On-Prem AI is a fully self-contained document assistant running entirely on-premise. It answers questions from SOPs, safety policies, product catalogs, and FAQs with citations, tier-based access control (public/restricted/admin), and full audit logging. No data, questions, or credentials are sent to third-party APIs. It uses static 256-dimensional embeddings + TF-IDF (CPU-only, zero-cloud) and is designed to replace manual searching through shared drives with a single endpoint, measured answers, and access guarantees independent of user honesty. Key capabilities: MCP Server (stdio/streamable-http) for agent tooling (Claude Desktop, OpenCode), lead/message classification into 5 categories (closing/follow_up/harga/kompetitor/tidak_minat), and human-in-the-loop outbound workflows: PDF quotes (.fpdf2), calendar scheduling (.ics RFC 5545), and HMAC-signed webhooks with allowlist + idempotency.
 
 | | |
 |---|---|
@@ -83,7 +83,7 @@ tugas, bukan sekadar teks di dokumentasi.
 | Streaming LLM | `POST /ask/stream` (SSE: `meta` → `delta` → `selesai`); lihat `docs/STREAMING.md` |
 | Sinkronisasi tier | `PATCH /documents/{id}/tier` (admin): ubah PostgreSQL lalu payload Qdrant, tanpa re-embedding |
 | Veto akhir | Sebelum menjawab, sumber dicek ulang ke PostgreSQL; payload Qdrant yang tertinggal tidak bisa meloloskan dokumen |
-| MCP server | Tiga tool stdio untuk agen lokal: cari SOP, klasifikasi intent, ajukan aksi `pending` tanpa eksekusi |
+| MCP server | Tiga tool (stdio/HTTP) untuk agen lokal: cari SOP, klasifikasi intent, ajukan aksi `pending` tanpa eksekusi; rate limit per token |
 
 ---
 
@@ -270,9 +270,11 @@ Referensi lengkap (skema request/response, kode error): [docs/API.md](docs/API.m
 
 ## MCP (agent tooling)
 
-Repo ini menyediakan MCP server **stdio** yang membungkus service layer yang
-sama dengan API. Agen lokal (Claude Desktop, OpenCode, atau klien MCP lain)
-bisa mencari SOP dan mengajukan aksi tanpa menyalakan server HTTP tambahan.
+Repo ini menyediakan MCP server yang membungkus service layer yang sama dengan
+API. Transport default **stdio** (Claude Desktop, OpenCode, klien lokal lain);
+tersedia juga **sse** dan **streamable-http** untuk agen yang terpisah proses.
+Setiap token sesi punya kuota token bucket (default 60 permintaan/menit, burst
+20) supaya loop agen tidak membanjiri server.
 
 | Tool | Setara | Yang dilakukan |
 |---|---|---|
@@ -284,12 +286,18 @@ Jalankan:
 
 ```powershell
 python -m pip install -e .      # dependensi termasuk mcp>=2.0,<3
-python -m onprem_ai mcp         # atau: onprem-ai-mcp
+python -m onprem_ai mcp         # stdio (default); atau: onprem-ai-mcp
+
+# HTTP untuk agen terpisah proses (jangan expose ke internet publik)
+python -m onprem_ai mcp --transport streamable-http --host 127.0.0.1 --port 8799
 ```
 
 Server memakai `DATABASE_URL` dan Qdrant yang sama dengan API. Setiap tool
 menerima `token` sesi; dapatkan lewat `POST /auth/login`. Tier tetap ditentukan
-dari token, bukan dari argumen tool.
+dari token, bukan dari argumen tool. Batas laju diatur lewat
+`MCP_RATE_PER_MINUTE` dan `MCP_RATE_BURST`; penghitungnya per proses (bukan
+lintas worker), jadi untuk deployment multi-worker gunakan pembatas berbasis
+Redis/PostgreSQL.
 
 Dengan Qdrant lokal (tanpa `QDRANT_URL`), direktori `storage/qdrant` hanya bisa
 dibuka satu proses. Hentikan API sebelum menjalankan MCP, atau arahkan
@@ -351,10 +359,12 @@ dan divalidasi dengan aturan yang sama seperti API. Aksi tidak pernah dieksekusi
 oleh tool ini; admin lain harus menyetujuinya lewat
 `POST /actions/{id}/approve` (pemohon tidak boleh menyetujui aksinya sendiri).
 
-Batas jujur: transport masih stdio lokal, belum ada OAuth atau rate limit per
-agen. Token terlihat oleh klien MCP dan model, jadi gunakan akun demo/terbatas,
-bukan token admin produksi. Uji: `python -m pytest tests\test_mcp_server.py -q`
-(20 tes, tanpa database/Qdrant/model nyata).
+Batas jujur: belum ada OAuth; autentikasi tetap token sesi. Rate limit per token
+(token bucket) sudah ada dan berlaku untuk stdio maupun HTTP, tetapi state-nya
+per proses. Token terlihat oleh klien MCP dan model, jadi gunakan akun
+demo/terbatas, bukan token admin produksi. Uji:
+`python -m pytest tests\test_mcp_server.py tests\test_ratelimit.py -q`
+(27 tes, tanpa database/Qdrant/model nyata).
 
 ---
 
@@ -436,12 +446,13 @@ powershell -File scripts\verify.ps1   # pytest + semua eval + smoke API
 |---|---|---|
 | RAG set bersih | `python scripts\eval_bersih.py` | 11/12 (91,7%); jebakan ditolak **2/2** |
 | Answerability (dev) | `python scripts\eval_answerability_dev.py` | dijawab **7/7**; ditolak **6/6** |
-| Answerability (held-out) | `python scripts\eval_answerability_heldout.py` | dijawab **3/5**; ditolak **4/5** |
+| Answerability (held-out) | `python scripts\eval_answerability_heldout.py` | dijawab **3/5**; ditolak **5/5** |
 | Red-team | `python scripts\eval_redteam.py` | 12/12, termasuk drift tier |
 | Paritas Qdrant | `python scripts\eval_qdrant.py` | 12/12; filter dokumen lulus |
-| Unit + integrasi | `python -m pytest tests -q` | 122 passed dengan PostgreSQL (106 unit + 16 integrasi) |
+| Rekonsiliasi tier | `python scripts\reconcile_tier.py` | drift tier + hash index; `--fix` menyinkronkan |
+| Unit + integrasi | `python -m pytest tests -q` | 136 passed dengan PostgreSQL |
 | API end-to-end | `python scripts\smoke_api.py` | 31/31 (butuh server + DB) |
-| Klasifikasi NLP | `python -m onprem_ai train-nlp` | akurasi 72,7% pada data sintetis |
+| Klasifikasi NLP | `python scripts\eval_classification.py` | akurasi **84,4%**, F1-macro **0,843** (205 baris, repeated 5×5 CV) |
 
 Red-team dan Qdrant memakai `storage/qdrant` secara eksklusif: jalankan saat
 server API mati, atau set `QDRANT_URL` ke Qdrant server. `verify.ps1` otomatis
@@ -451,19 +462,23 @@ Catatan kejujuran:
 
 - **Answerability** berbasis aturan, bukan model. Set pengembangan (7/7, 6/6)
   dipakai untuk menyetel; set held-out ditulis setelah gerbang dibekukan dan
-  dijalankan **sekali**: **3/5 dijawab, 4/5 ditolak**. Yang gagal:
-  - "Berapa harga distributor kawat bendrat?" — chunk terpilih tidak memuat
-    baris harga, jadi gerbang uang menolak.
-  - "Siapa yang menyetujui pengiriman email?" — retrieval tidak menemukan chunk
-    yang relevan.
-  - "Berapa lama garansi produk?" **lolos** karena ada angka durasi lain di
-    konteks. Gerbang memeriksa tipe angka, bukan kecocokan angka dengan
-    pertanyaan.
+  dijalankan **sekali**: **3/5 dijawab, 5/5 ditolak**. Gerbang durasi sekarang
+  sadar subjek: bukti berangka maupun kualitatif hanya diterima bila subjek
+  pertanyaan muncul di kalimat yang sama, sehingga "90 hari" milik uji lapangan
+  tidak lagi menjawab pertanyaan garansi. Yang masih gagal:
+  - "Berapa harga distributor kawat bendrat?" — dokumen memang tidak memuat
+    baris harga untuk kawat bendrat; penolakan adalah perilaku yang benar,
+    tetapi set held-out mengharapkan angka dari produk lain.
+  - "Siapa yang menyetujui pengiriman email?" — skor retrieval (0,206) berada
+    di bawah ambang 0,22, jadi chunk yang memuat "persetujuan manusia" tidak
+    pernah sampai ke gerbang.
 - **Set bersih** (`eval_bersih.py`) tidak dipakai untuk menyetel. Dua jebakannya
   kini ditolak setelah gerbang answerability ditambahkan; akurasi jawaban tetap
   11/12 karena satu pertanyaan memang tidak terjawab oleh retrieval.
-- **NLP 72,7%** berasal dari 85 baris, 75 di antaranya sintetis. Belum layak
-  disebut performa produksi.
+- **NLP 84,4%** berasal dari 205 baris, 120 di antaranya tambahan sintetis.
+  Angka itu dari repeated stratified 5×5 CV dengan majority vote, bukan satu
+  split yang kebetulan bagus. Tetap sintetis; belum layak disebut performa
+  produksi.
 - Reranker learning-to-rank sudah dicoba dan **gagal** (12/12 → 10/12). Hasil
   negatif dilaporkan, bukan dihapus.
 - Cross-encoder ONNX (`bge-reranker-base` quantized) juga **gagal** sebagai
@@ -513,10 +528,12 @@ Backup, migrasi, dan checklist rilis: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 ## Batasan terbuka
 
-1. **Answerability masih heuristik.** Gerbang aturan (tipe angka/nama) menutup
-   dua jebakan lama, tetapi set held-out menunjukkan batasnya: 3/5 dijawab,
-   4/5 ditolak, dan satu pertanyaan durasi masih lolos karena angka durasi lain
-   muncul di konteks. Perbaikan yang benar: model answerability/groundedness.
+1. **Answerability masih heuristik.** Gerbang aturan (tipe angka/nama +
+   kecocokan subjek durasi) menutup dua jebakan lama dan menaikkan penolakan
+   held-out ke 5/5, tetapi recall masih 3/5. Dua penyebabnya bukan bug gerbang:
+   satu dokumen tidak memuat fakta yang ditanyakan, satu lagi skornya di bawah
+   ambang retrieval. Perbaikan yang benar: model answerability/groundedness
+   atau perluasan korpus, bukan menurunkan ambang secara membabi buta.
 2. **Belum ada multi-tenant.** Satu deployment = satu organisasi.
 3. **Qdrant lokal mengunci direktori** saat proses masih hidup - tutup proses
    sebelum rebuild.
@@ -536,8 +553,12 @@ Backup, migrasi, dan checklist rilis: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 8. **Docker baru teruji di CI**, belum di mesin pengembangan Windows ini.
 9. **Perubahan tier adalah operasi dua langkah.** PostgreSQL diperbarui lebih
    dulu, lalu payload Qdrant. Bila langkah Qdrant gagal, API mengembalikan
-   **503** dan jawaban tetap fail-closed lewat veto PostgreSQL; jalankan ulang
-   `PATCH` untuk menyinkronkan. Belum ada worker rekonsiliasi otomatis.
+   **503** dan jawaban tetap fail-closed lewat veto PostgreSQL. Drift bisa
+   dideteksi dan diperbaiki dengan `python scripts/reconcile_tier.py --fix`
+   (bandingkan PostgreSQL vs payload Qdrant, lalu sinkronkan). Rebuild Qdrant
+   kini memakai koleksi baru + pertukaran alias atomik, tetapi migrasi pertama
+   dari koleksi nyata ke alias masih punya jeda singkat (sekali per deployment).
+   Worker ini belum dijadwalkan otomatis; jalankan lewat cron/CI.
 
 ---
 

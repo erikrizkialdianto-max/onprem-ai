@@ -38,7 +38,10 @@ _MONEY_NOUN = (
 
 _POLA_UANG = re.compile(
     r"\b(?:rp|idr)\s?\.?\s?\d"
-    r"|\d[\d.,]*\s*(?:rupiah|juta|miliar|milyar|ribu|rb)\b",
+    r"|\d[\d.,]*\s*(?:rupiah|juta|miliar|milyar|ribu|rb)\b"
+    # Angka dengan pemisah ribuan gaya Indonesia ("138.000"). Tanpa awalan
+    # "Rp" pun ini bukti kuat untuk pertanyaan uang.
+    r"|\b\d{1,3}(?:\.\d{3})+(?:,\d+)?\b",
     re.I,
 )
 _POLA_PERSEN = re.compile(r"\d+(?:[.,]\d+)?\s*(?:%|persen)", re.I)
@@ -50,8 +53,15 @@ _POLA_DURASI = re.compile(
     re.I,
 )
 _POLA_DURASI_KUALITATIF = re.compile(r"\b(?:sampai|hingga|selama|sejak)\b", re.I)
-_POLA_GELAR = re.compile(r"\b(?:bapak|ibu|pak|bu|sdr|sdri|mr|mrs|ms)\.?\s+[A-Z][a-z]+", re.I)
-_POLA_NAMA = re.compile(r"\b([A-Z][a-z]{2,})\s+([A-Z][a-z]{2,})", re.I)
+# Gelar boleh huruf kecil ("pak budi"); nama diri setelah gelar tidak ikut
+# diabaikan karena pola ini memang menandai adanya orang.
+_POLA_GELAR = re.compile(
+    r"\b(?:bapak|ibu|pak|bu|sdr|sdri|mr|mrs|ms)\.?\s+[A-Za-z][a-z]+", re.I
+)
+# Nama diri = dua kata berhuruf kapital. JANGAN pakai re.I: sebelumnya pola
+# case-insensitive membuat frasa biasa seperti "diri dan" dianggap nama,
+# sehingga pertanyaan ORANG hampir selalu lolos.
+_POLA_NAMA = re.compile(r"\b([A-Z][a-z]{2,})\s+([A-Z][a-z]{2,})")
 
 _BUKAN_NAMA = {
     "google sheet",
@@ -159,88 +169,56 @@ def _subjek_durasi(pertanyaan: str) -> str | None:
 
     'Berapa lama data lokal ...'   -> 'data'
     'Berapa lama garansi produk?'  -> 'garansi'
+    'Berapa lama prosesnya?'       -> 'proses'
     """
     q = " ".join((pertanyaan or "").lower().split())
     cocok = re.search(r"\bberapa\s+lama\s+([a-z][a-z0-9_-]*)", q)
     if not cocok:
         return None
     kata = cocok.group(1)
-    # Hapus lampiran seperti 'nya', 's', 's' jika bukan nama sendiri
-    if kata.endswith("nya") and len(kata) > 5:
-        # Cek apakah kata sebelum 'nya' adalah kata yang umum di-stripping
-        # Contoh: 'harganya' -> 'harga', 'garansinya' -> 'garansi'
-        kata_dasar = kata[:-3]
-        # Pastikan kata dasar bukan frasa baku yang jadi "bukan nama"
-        if kata_dasar in {"harga", "durasi", "jumlah", "stok", "qty"} or len(kata_dasar) <= 5:
-            return kata_dasar
-        return None  # Terlalu kompleks, biarkan None (cek kualitatif)
-    if kata in {"harga", "durasi", "jumlah", "stok", "qty", "produk", "item"}:
-        return kata
-    return kata
+    if kata.endswith("nya") and len(kata) > 4:
+        kata = kata[:-3]
+    return kata or None
 
 
 def _sebut_subjek(kalimat: str, subjek: str) -> bool:
-    return re.search(rf"\b{re.escape(subjek)}", kalimat.lower()) is not None
+    return re.search(rf"\b{re.escape(subjek)}", kalimat, re.I) is not None
 
 
 def _ada_durasi(teks: str, pertanyaan: str | None = None) -> bool:
     """Cek apakah konteks memuat bukti durasi untuk pertanyaan.
 
-    Dua bentuk bukti yang diterima:
+    Bukti diterima hanya bila kalimat yang sama memuat SUBJEK pertanyaan
+    beserta salah satu dari:
 
-    1. Durasi berangka ('90 hari'). Ini perilaku lama; batasnya jujur
-       didokumentasikan: angka durasi lain di konteks bisa ikut lolos.
-       TETAPI sekarang: hanya lolos jika subjek pertanyaan muncul di kalimat
-       yang sama dengan angka itu.
-    2. Untuk 'berapa lama ...' tanpa angka, penanda batas waktu
-       ('sampai', 'hingga', 'selama', 'sejak') asalkan kalimat itu menyebut
-       subjek yang ditanyakan. Tanpa syarat subjek, kalimat lain yang hanya
-       kebetulan memuat 'sampai' bisa dianggap menjawab.
+    - durasi berangka ('90 hari'), atau
+    - penanda batas waktu kualitatif ('sampai', 'hingga', 'selama', 'sejak').
+
+    Ini menutup dua kesalahan lama: angka durasi milik hal lain (mis. masa
+    uji produk) tidak lagi menjawab pertanyaan garansi, dan jawaban kualitatif
+    yang benar ("bertahan sampai cache dibersihkan") tidak lagi ditolak hanya
+    karena tidak ada angka.
+
+    Batas jujur: bila subjek pertanyaan tidak bisa diekstrak (mis. "berapa
+    lama prosesnya?" -> subjek "proses" tetap diekstrak; tetapi pertanyaan
+    yang sama sekali tanpa kata benda), bukti durasi berangka di konteks mana
+    pun masih diterima. Lihat README "Batasan terbuka".
     """
-    # Ekstrak subjek dari pertanyaan (misal: 'garansi' dari 'berapa lama garansi?')
     subjek = _subjek_durasi(pertanyaan) if pertanyaan else None
+    kalimat = re.split(r"(?<=[.!?])\s+|\n+", teks or "")
 
-    # Jika ada subjek, cek apakah subjek itu muncul di kalimat durasi di konteks
     if subjek:
-        # Cari kalimat di teks yang mengandang subjek + angka durasi
-        kalimat_kandung = re.split(r"(?<=[.!?])\s+|\n+", teks)
-        for kalimat in kalimat_kandung:
-            # Cek kalimat ini mengandang subjek + angka durasi
-            if re.search(rf"\b{re.escape(subjek)}", kalimat.lower()) and _POLA_DURASI.search(kalimat):
-                return True
-        # Jika subjek tidak ditemukan di kalimat berdurasi, tolak
-        return False
-
-    # Jika tidak ada subjek spesifik (belum tahu apa yang ditanya durasinya),
-    # gunakan perilaku lama tapi dengan filter kualitatif
-    if _POLA_DURASI.search(teks):
-        # Perilaku lama: cek kualitatif saja
-        subjek = _subjek_durasi(pertanyaan) if pertanyaan else None
-        if not subjek:
-            # Jika tidak ada subjek, kualitatif lolos (risky tapi sesuai dulu)
-            kalimat_kandung = re.split(r"(?<=[.!?])\s+|\n+", teks)
-            for kalimat in kalimat_kandung:
-                if _POLA_DURASI_KUALITATIF.search(kalimat):
-                    return True
-            return False  # Ada pola durasi tapi tidak cocok dengan subjek apa pun
-        # Sudah ada subjek, cek kualitatif untuk subjek itu
-        kalimat_kandung = re.split(r"(?<=[.!?])\s+|\n+", teks)
-        for kalimat in kalimat_kandung:
-            if _sebut_subjek(kalimat, subjek) and _POLA_DURASI_KUALITATIF.search(kalimat):
+        for k in kalimat:
+            if _sebut_subjek(k, subjek) and (
+                _POLA_DURASI.search(k) or _POLA_DURASI_KUALITATIF.search(k)
+            ):
                 return True
         return False
 
-    # Tidak ada pola durasi sama sekali
-    subjek = _subjek_durasi(pertanyaan) if pertanyaan else None
-    if not subjek:
-        return False
-
-    # Punya subjek tapi tidak ada pola angka: cek kualitatif
-    kalimat_kandung = re.split(r"(?<=[.!?])\s+|\n+", teks)
-    for kalimat in kalimat_kandung:
-        if _sebut_subjek(kalimat, subjek) and _POLA_DURASI_KUALITATIF.search(kalimat):
-            return True
-    return False
+    # Tanpa subjek yang bisa diekstrak: hanya durasi berangka yang dianggap
+    # bukti. Penanda kualitatif sendirian terlalu lemah (dulu ini meloloskan
+    # "Fase 3 sampai 5").
+    return bool(_POLA_DURASI.search(teks or ""))
 
 
 _CEK = {

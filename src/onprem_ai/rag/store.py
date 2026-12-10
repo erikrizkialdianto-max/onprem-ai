@@ -19,7 +19,7 @@ mustahil, bukan sekadar tidak diharapkan.
 """
 
 import hashlib
-import os
+import uuid
 
 import joblib
 from qdrant_client import QdrantClient
@@ -77,19 +77,29 @@ def tutup():
 
 
 def _ada(c, nama):
+    if _alias_target(c, nama) is not None:
+        return True
     try:
         return c.collection_exists(nama)
     except AttributeError:  # versi lama
         return nama in {x.name for x in c.get_collections().collections}
 
 
-def _payload(chunk):
+def _hash_isi(chunks):
+    """Sidik isi index. Dipakai untuk mendeteksi Qdrant yang basi."""
+    return hashlib.sha256(
+        "\n".join(f"{c['id']}\x1f{c['text']}" for c in chunks).encode("utf-8")
+    ).hexdigest()
+
+
+def _payload(chunk, hash_isi):
     return {
         "id": chunk["id"],
         "source_file": chunk["source"],
         "section_title": chunk["heading"],
         "content": chunk["text"],
         "access_tier": acl.tier_dokumen(chunk["source"]),
+        "index_hash": hash_isi,
     }
 
 
@@ -101,111 +111,108 @@ def _ringkas_tier(payload):
     return hasil
 
 
+def _alias_target(c, nama):
+    """Nama koleksi yang ditunjuk alias, atau None kalau bukan alias."""
+    try:
+        for a in c.get_aliases().aliases:
+            if a.alias_name == nama:
+                return a.collection_name
+    except Exception:  # noqa: BLE001 - versi Qdrant lama tanpa dukungan alias
+        return None
+    return None
+
+
+def _tukar_alias(c, koleksi_baru, alias):
+    """Alihkan alias ke koleksi baru secara atomik (satu operasi Qdrant)."""
+    from qdrant_client.models import (
+        CreateAlias,
+        CreateAliasOperation,
+        DeleteAlias,
+        DeleteAliasOperation,
+    )
+
+    lama = _alias_target(c, alias)
+    operasi = []
+    if lama:
+        operasi.append(DeleteAliasOperation(delete_alias=DeleteAlias(alias_name=alias)))
+    operasi.append(
+        CreateAliasOperation(
+            create_alias=CreateAlias(collection_name=koleksi_baru, alias_name=alias)
+        )
+    )
+    c.update_collection_aliases(change_aliases_operations=operasi)
+    return lama
+
+
+def _payload_pertama(c, nama):
+    titik, _ = c.scroll(collection_name=nama, limit=1, with_payload=True)
+    return titik[0].payload if titik else {}
+
+
 def bangun(paksa=False):
-    """Isi koleksi `sop_docs` dari index.joblib. Jalankan setelah ingest.py."""
-    # E.15: catatan keamanan: joblib.load pakai pickle.
-    # Pastikan direktori storage/ hanya bisa ditulis oleh proses yang sah.
-    # Untuk keamanan stricter, gantikan joblib dump/load dengan format JSON/MsgPack.
+    """Isi koleksi dari index.joblib dan alihkan alias secara atomik.
+
+    `paksa=False` melewati rebuild bila hash isi Qdrant sudah sama dengan
+    index.joblib. `paksa=True` selalu membangun ulang.
+
+    Catatan keamanan: joblib memakai pickle. Pastikan storage/ hanya bisa
+    ditulis proses yang sah; format JSON/MsgPack lebih aman untuk produksi.
+    """
     if not STORE.exists():
         raise RuntimeError("Index belum ada. Jalankan: python -m onprem_ai ingest")
     d = joblib.load(STORE)
     c = klien()
-    payload = [_payload(ch) for ch in d["chunks"]]
+    hash_isi = _hash_isi(d["chunks"])
 
-    # E.12: Cek sinkronisasi joblib vs Qdrant. Kalau isi chunk berubah tapi jumlah
-    # sama, Qdrant tetap basi (stale). Gambar hash isi untuk mendeteksi hal ini.
-    hash_sekarang = hashlib.sha256(
-        "".join(ch["text"] for ch in d["chunks"]).encode()
-    ).hexdigest()
-    hash_terakhir = d.get("_hash_qdrant")
-    if hash_terakhir is not None and hash_terakhir != hash_sekarang:
-        raise RuntimeError(
-            "Store sinkronisasi gagal: isi chunk di joblib dan Qdrt berbeda. "
-            "Jalankan ulang: python -m onprem_ai ingest --qdrant atau "
-            "edit teks lalu ubah jumlah chunk agar rebuild terpicu."
-        )
-    # Simpan hash ke joblib atomik: tulis ke file sementara lalu replace.
-    d["_hash_qdrant"] = hash_sekarang
-    tmp = str(STORE) + ".tmp"
-    joblib.dump(d, tmp)
-    os.replace(tmp, STORE)
+    target_lama = _alias_target(c, KOLEKSI)
+    if not paksa and target_lama:
+        hash_qdrant = _payload_pertama(c, target_lama).get("index_hash")
+        if hash_qdrant == hash_isi:
+            print(
+                f"Koleksi '{KOLEKSI}' sudah sinkron (hash {hash_isi[:12]}); dilewati."
+            )
+            return c.count(KOLEKSI).count
 
-    # E.13: Rebuild atomik — buat koleksi baru dulu lalu tukar isinya,
-    # bukan delete_collection + create yang membuat jeda waktu di mana
-    # seluruh query gagal.
-    new_kol = KOLEKSI + "_baru"
-    if _ada(c, new_kol) and not paksa:
-        print(f"Koleksi {new_kol} sudah ada, lewati rebuild.")
-        return c.count(new_kol).count
+    payload = [_payload(ch, hash_isi) for ch in d["chunks"]]
 
+    # Nama unik per rebuild supaya alias bisa ditukar tanpa menimpa koleksi
+    # yang sedang melayani query.
+    baru = f"{KOLEKSI}_{uuid.uuid4().hex[:8]}"
     dimensi = int(d["embeddings"].shape[1])
     c.create_collection(
-        collection_name=new_kol,
+        collection_name=baru,
         vectors_config=VectorParams(size=dimensi, distance=Distance.COSINE),
     )
     if QDRANT_URL:
         try:
             c.create_payload_index(
-                collection_name=new_kol,
+                collection_name=baru,
                 field_name="access_tier",
                 field_schema="keyword",
             )
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             print(f"  (catatan) indeks payload tidak dibuat: {e}")
     else:
-        print("  (mode lokal)indeks payload dilewati; filter tier tetap jalan")
+        print("  (mode lokal) indeks payload dilewati; filter tier tetap jalan")
 
     titik = [
-        PointStruct(
-            id=i,
-            vector=d["embeddings"][i].tolist(),
-            payload=payload[i],
-        )
+        PointStruct(id=i, vector=d["embeddings"][i].tolist(), payload=payload[i])
         for i in range(len(payload))
     ]
-    c.upsert(collection_name=new_kol, points=titik)
+    c.upsert(collection_name=baru, points=titik)
 
-    # Alias: tukar pointer dari koleksi lama ke yang baru.
-    # Hapus koleksi lama kalau sudah ada isinya.
-    if _ada(c, KOLEKSI):
-        # Coba gunakan alias; kalau Qdrant versi di bawah 1.7 skipped.
-        try:
-            c.set_alias(collection_name=KOLEKSI, alias_name=new_kol)
-        except Exception:
-            # Fallback: hapus lama, aktifkan baru.
-            c.delete_collection(KOLEKSI)
-            # rename koleksi baru ke nama lama (Qdrant tidak punya rename,
-            # jadi kita buat ulang dengan nama lama).
-            c.delete_collection(new_kol)
-            c.create_collection(
-                collection_name=KOLEKSI,
-                vectors_config=VectorParams(size=dimensi, distance=Distance.COSINE),
-            )
-            if QDRANT_URL:
-                try:
-                    c.create_payload_index(
-                        collection_name=KOLEKSI,
-                        field_name="access_tier",
-                        field_schema="keyword",
-                    )
-                except Exception as e:
-                    print(f"  (catatan) indeks payload tidak dibuat: {e}")
-            # ulangi upsert ke koleksi baru nama lama
-            titik = [
-                PointStruct(
-                    id=i,
-                    vector=d["embeddings"][i].tolist(),
-                    payload=payload[i],
-                )
-                for i in range(len(payload))
-            ]
-            c.upsert(collection_name=KOLEKSI, points=titik)
+    if target_lama:
+        # Jalur normal: alias sudah ada, tukar dalam satu operasi atomik.
+        _tukar_alias(c, baru, KOLEKSI)
+        c.delete_collection(target_lama)
+    elif _ada(c, KOLEKSI):
+        # Migrasi sekali jalan dari koleksi nyata ke alias. Ada jeda singkat
+        # antara delete dan pembuatan alias; setelah ini semua rebuild
+        # berikutnya memakai jalur atomik di atas.
+        c.delete_collection(KOLEKSI)
+        _tukar_alias(c, baru, KOLEKSI)
     else:
-        # Belum ada koleksi lama, aliaskan langsung
-        try:
-            c.set_alias(collection_name=KOLEKSI, alias_name=new_kol)
-        except Exception:
-            pass
+        _tukar_alias(c, baru, KOLEKSI)
 
     print(
         f"Rebuild koleksi: {len(titik)} chunk, {dimensi} dimensi "
@@ -215,45 +222,13 @@ def bangun(paksa=False):
     print(
         f"  public={tier.get(acl.PUBLIC, 0)}  restricted={tier.get(acl.RESTRICTED, 0)}"
     )
+    print(f"  alias '{KOLEKSI}' -> {baru} (hash {hash_isi[:12]})")
     return len(titik)
 
-    dimensi = int(d["embeddings"].shape[1])
-    c.create_collection(
-        collection_name=KOLEKSI,
-        vectors_config=VectorParams(size=dimensi, distance=Distance.COSINE),
-    )
-    # Indeks payload hanya berguna di server; mode lokal tidak memakainya.
-    if QDRANT_URL:
-        try:
-            c.create_payload_index(
-                collection_name=KOLEKSI,
-                field_name="access_tier",
-                field_schema="keyword",
-            )
-        except Exception as e:
-            print(f"  (catatan) indeks payload tidak dibuat: {e}")
-    else:
-        print("  (mode lokal) indeks payload dilewati; filter tier tetap jalan")
 
-    titik = [
-        PointStruct(
-            id=i,
-            vector=d["embeddings"][i].tolist(),
-            payload=payload[i],
-        )
-        for i in range(len(payload))
-    ]
-    c.upsert(collection_name=KOLEKSI, points=titik)
-
-    tier = _ringkas_tier(payload)
-    print(
-        f"Koleksi '{KOLEKSI}': {len(titik)} chunk, {dimensi} dimensi "
-        f"({mode()}) -> {QDRANT_URL or DIR_QDRANT}"
-    )
-    print(
-        f"  public={tier.get(acl.PUBLIC, 0)}  restricted={tier.get(acl.RESTRICTED, 0)}"
-    )
-    return len(titik)
+def ada(nama=None):
+    """True bila koleksi/alias `nama` (default: KOLEKSI) tersedia."""
+    return _ada(klien(), nama or KOLEKSI)
 
 
 def cari(vektor, batas, user_tier, sumber_diizinkan=None):

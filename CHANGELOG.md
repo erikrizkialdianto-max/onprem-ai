@@ -30,10 +30,68 @@ Updated 4 evaluation scripts to use `TANPA_ACL_EVAL`:
 - `user_tier=None` no longer allowed in `retrieve()` / `retrieve_qdrant()` (use `TANPA_ACL_EVAL` for eval mode).
 
 ### Test Results
-- **122 of 125 tests pass** with the new stricter logic.
-- **3 tests fail** as expected, since they were testing the old buggy behavior:
-  - `test_berapa_lama_dijawab_dengan_batas_kualitatif`: Context with qualitative description only (no duration number) was previously accepted; now correctly rejected.
-  - `test_durasi_berangka_tetap_diterima`: "90 hari" alone was previously sufficient for "Berapa lama pengujian produk?"; now correctly rejected because "pengujian produk" subject doesn't appear in context with the duration.
-  - `test_durasi_berangka_tanpa_subjek_tetap_lolos`: "90 hari" alone was previously sufficient for "Berapa lama garansi produk?"; now correctly rejected because "garansi" subject doesn't appear in context with the duration.
+- The three tests above were rewritten to assert the new, stricter behavior
+  (they previously documented the old loose behavior). See "Quality Hardening
+  (Round 2)" below for the final suite result.
+- All other improvements in this session (database schema with `tenant_id` on 14
+  tables, lead intake endpoint, README updates) are separate from this fix.
 
-All other improvements in this session (database schema with `tenant_id` on 14 tables, lead intake endpoint, README updates) are separate from this fix.
+## [2026-12-10] - Quality Hardening (Round 2)
+
+### Fixed - Answerability correctness
+- **Qualitative duration answer no longer rejected when the subject matches**:
+  `_ada_durasi()` had an early `return False` in the subject branch, so a valid
+  answer like "Data lokal ... bertahan sampai cache dibersihkan" failed because
+  it had no numeric duration. The subject branch now accepts either a numeric
+  duration or a qualitative boundary (`sampai`/`hingga`/`selama`/`sejak`) in
+  the same sentence as the question subject.
+- **Person-name detection no longer matches ordinary words**: `_POLA_NAMA`
+  used `re.I`, so any two words of 3+ letters (e.g., "diri dan") counted as a
+  person name. That made every ORANG question pass the gate. The pattern is now
+  case-sensitive and still filters product/heading phrases.
+- **Bare thousand-separated money** ("138.000" without "Rp"/"rupiah") is
+  recognized as money evidence.
+- Dev answerability set: **7/7 answered, 6/6 rejected**. Held-out set:
+  **3/5 answered, 5/5 rejected** (previously 4/5 rejected). The two remaining
+  misses are documented in README; neither is a gate bug.
+
+### Added - Classification dataset & evaluation
+- `data/datasets/catatan_kunjungan.csv`: 85 → **205 rows** (120 new,
+  balanced across the five labels).
+- `scripts/eval_classification.py`: repeated stratified 5×5 CV, per-class
+  precision/recall/F1, macro/weighted F1, majority-vote confusion matrix.
+  Result: **84.4% accuracy, 0.843 macro F1** (up from 72.7% on a single split).
+  Still synthetic data; README says so.
+
+### Fixed - Qdrant rebuild & tier reconciliation
+- `rag/store.py`: removed unreachable duplicate code after `return`.
+- Rebuild now writes to a unique collection, then swaps an **alias atomically**
+  (`update_collection_aliases`); old collection is deleted only after the swap.
+  The previous code created an alias with the wrong direction and left stale
+  collections behind.
+- Every payload carries `index_hash`. `bangun(paksa=False)` skips a rebuild
+  only when the Qdrant hash matches `index.joblib`; no more erroneous
+  "joblib vs Qdrant" abort on legitimate re-ingest.
+- `scripts/reconcile_tier.py`: compares PostgreSQL tiers vs Qdrant payload
+  tiers, reports missing/unregistered documents and stale index hash, and with
+  `--fix` syncs drift then verifies the result. `--rebuild-index` rebuilds when
+  the hash is stale. Exit codes: 0 clean, 1 drift remains, 2 misconfigured.
+
+### Added - MCP HTTP transport & rate limiting
+- `onprem_ai/ratelimit.py`: thread-safe token bucket with cleanup and `reset()`.
+- MCP accepts `--transport stdio|sse|streamable-http` plus `--host/--port`
+  (also via `python -m onprem_ai mcp ...`). Default remains stdio.
+- Per-token bucket (`MCP_RATE_PER_MINUTE`, `MCP_RATE_BURST`) is checked before
+  the session lookup, so invalid tokens cannot be brute-forced for free.
+  Limit is per process; README states this honestly.
+
+### Fixed - Repository hygiene
+- Deleted the broken duplicate `src/onprem_ai/api/lead_intake_endpoint.py`
+  (undefined `app`, wrong repository import). The working endpoint already
+  lives in `api/server.py`.
+- Removed tracked `__pycache__/*.pyc` files; `.gitignore` now covers
+  `__pycache__/`, `*.pyc`, `.pytest_cache/`, `.ruff_cache/`, build artifacts.
+
+### Test Results
+- **136 passed** (`python -m pytest -q`), ruff check and ruff format clean.
+- No known failing tests remain.

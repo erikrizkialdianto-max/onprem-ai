@@ -76,6 +76,15 @@ MIN_PASSWORD_LENGTH = int(os.environ.get("MIN_PASSWORD_LENGTH", "10"))
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 RAG_MODEL = os.environ.get("RAG_MODEL", "qwen2.5:1.5b")
 
+# --- MCP ------------------------------------------------------------------
+# Transport HTTP hanya untuk jaringan tepercaya; tetap wajib token sesi.
+MCP_HTTP_HOST = os.environ.get("MCP_HTTP_HOST", "127.0.0.1")
+MCP_HTTP_PORT = int(os.environ.get("MCP_HTTP_PORT", "8799"))
+# Token bucket per token sesi. 60/menit dengan burst 20 cukup untuk agen
+# interaktif, tetapi menahan loop tak terkendali.
+MCP_RATE_PER_MINUTE = float(os.environ.get("MCP_RATE_PER_MINUTE", "60"))
+MCP_RATE_BURST = int(os.environ.get("MCP_RATE_BURST", "20"))
+
 # --- Outbound (default mati) ------------------------------------------------
 # Webhook hanya boleh ke origin di allowlist. Kosong = semua ditolak.
 OUTBOUND_WEBHOOK_ALLOWLIST = os.environ.get("OUTBOUND_WEBHOOK_ALLOWLIST", "").strip()

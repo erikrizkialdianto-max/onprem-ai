@@ -50,11 +50,17 @@ Belum ada unit systemd yang diuji; contoh di atas adalah target operasional.
 
 ### MCP server untuk agen lokal
 
-MCP server memakai service layer yang sama dengan API, tanpa port HTTP baru:
+MCP server memakai service layer yang sama dengan API. Transport default stdio
+(tanpa port HTTP baru); HTTP tersedia untuk agen terpisah proses:
 
 ```powershell
 python -m onprem_ai mcp        # stdio; atau onprem-ai-mcp
+python -m onprem_ai mcp --transport streamable-http --host 127.0.0.1 --port 8799
 ```
+
+Rate limit per token diatur lewat `MCP_RATE_PER_MINUTE` (default 60) dan
+`MCP_RATE_BURST` (default 20). State-nya per proses; jangan expose port HTTP
+MCP ke internet publik.
 
 Syaratnya sama dengan API: `DATABASE_URL` hidup dan Qdrant berisi index. Token
 diambil dari `POST /auth/login` dan dikirim sebagai argumen tool; tier tetap

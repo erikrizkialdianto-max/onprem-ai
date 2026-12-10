@@ -221,8 +221,12 @@ def retrieve_qdrant(pertanyaan, k=4, sumber_diizinkan=None, user_tier=TANPA_ACL_
 
     # Kalau user_tier evaluasi, lewati filter tier Qdrant juga
     if user_tier is not TANPA_ACL_EVAL:
-        idx = [peta[p.payload["id"]] for p in titik
-               if acl.tier_dokumen(p.payload.get("source", "")) in acl.tier_terlihat(user_tier)]
+        idx = [
+            peta[p.payload["id"]]
+            for p in titik
+            if acl.tier_dokumen(p.payload.get("source", ""))
+            in acl.tier_terlihat(user_tier)
+        ]
     else:
         idx = [peta[p.payload["id"]] for p in titik]
     sim_emb = [float(p.score) for p in titik]

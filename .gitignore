@@ -1,2 +1,10 @@
 test_output.txt
 storage/
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/

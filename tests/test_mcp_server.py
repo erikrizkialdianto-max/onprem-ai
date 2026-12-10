@@ -37,9 +37,13 @@ TERBATAS = {
 
 @pytest.fixture(autouse=True)
 def _pulihkan_tier():
+    from onprem_ai import mcp_server
+
     asli = acl.tier_map()
+    mcp_server._pembatas.reset()
     yield
     acl.set_tier_map(asli)
+    mcp_server._pembatas.reset()
 
 
 @pytest.fixture
@@ -337,6 +341,48 @@ def test_main_menolak_database_mati(monkeypatch):
     monkeypatch.setattr(mcp_server.connection, "sehat", lambda: False)
     with pytest.raises(SystemExit, match="tidak bisa dihubungi"):
         mcp_server.main()
+
+
+def test_rate_limit_menolak_permintaan_beruntun(database, monkeypatch):
+    from onprem_ai import mcp_server
+    from onprem_ai.ratelimit import TokenBucket
+
+    monkeypatch.setattr(mcp_server, "_pembatas", TokenBucket(0.001, 1))
+    monkeypatch.setattr(auth, "user_dari_token", lambda _token: ADMIN)
+
+    pertama = search_internal_sop("Apa itu PVC Board?", "token")
+    kedua = search_internal_sop("Apa itu PVC Board?", "token")
+
+    # Panggilan pertama lolos batas lalu gagal di lapisan berikutnya
+    # (Qdrant/DB tiruan), yang penting bukan pesan rate limit.
+    assert "Terlalu banyak" not in pertama.get("error", "")
+    assert kedua["ok"] is False
+    assert "Terlalu banyak" in kedua["error"]
+
+
+def test_main_transport_http_meneruskan_host_port(monkeypatch):
+    from types import SimpleNamespace
+
+    from onprem_ai import mcp_server
+
+    dipanggil = {}
+    tiruan = SimpleNamespace(
+        run=lambda transport, **kwargs: dipanggil.update(transport=transport, **kwargs)
+    )
+    monkeypatch.setattr(settings, "DATABASE_URL", "postgresql://uji/onprem")
+    monkeypatch.setattr(mcp_server.connection, "sehat", lambda: True)
+    monkeypatch.setattr(mcp_server.repository, "dokumen_tier", lambda: {})
+    monkeypatch.setattr(mcp_server, "mcp", tiruan)
+    monkeypatch.setattr(mcp_server.store, "tutup", lambda: dipanggil.update(tutup=True))
+
+    mcp_server.main(
+        ["--transport", "streamable-http", "--host", "0.0.0.0", "--port", "9999"]
+    )
+
+    assert dipanggil["transport"] == "streamable-http"
+    assert dipanggil["host"] == "0.0.0.0"
+    assert dipanggil["port"] == 9999
+    assert dipanggil["tutup"] is True
 
 
 def test_main_menutup_qdrant_setelah_keluar(monkeypatch):

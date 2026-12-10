@@ -94,14 +94,16 @@ dicampur ke korpus contoh agar hasil evaluasi tetap dapat dibandingkan.
 |---|---|---|
 | Jawaban bersitasi | `python scripts/eval_bersih.py` | 11/12 (91,7%); 2/2 jebakan ditolak |
 | Menolak saat tidak ada bukti | `python scripts/eval_answerability_dev.py` | 7/7 dijawab; 6/6 ditolak |
-| Generalisasi answerability | `python scripts/eval_answerability_heldout.py` | 3/5 dijawab; 4/5 ditolak (dilaporkan apa adanya) |
+| Generalisasi answerability | `python scripts/eval_answerability_heldout.py` | 3/5 dijawab; 5/5 ditolak (dilaporkan apa adanya) |
 | Red-team | `python scripts/eval_redteam.py` | 12/12, termasuk drift tier |
 | Paritas Qdrant | `python scripts/eval_qdrant.py` | 12/12 |
-| Unit + integrasi | `python -m pytest tests -q` | 122 lulus dengan PostgreSQL |
+| Rekonsiliasi tier | `python scripts/reconcile_tier.py` | drift tier + hash index; `--fix` menyinkronkan |
+| Klasifikasi NLP | `python scripts/eval_classification.py` | 84,4% akurasi; F1-macro 0,843 (5×5 CV) |
+| Unit + integrasi | `python -m pytest tests -q` | 136 lulus dengan PostgreSQL |
 | API end-to-end | `python scripts/smoke_api.py` | 31/31 |
 | Kepatuhan & approval | `python -m pytest tests/test_compliance.py tests/test_approval.py -q` | semua lulus |
 | Streaming LLM | `python -m pytest tests/test_streaming.py -q` | 5 lulus (tanpa Ollama) |
-| MCP server | `python -m pytest tests/test_mcp_server.py -q` | 20 lulus; handshake stdio diuji manual |
+| MCP server | `python -m pytest tests/test_mcp_server.py tests/test_ratelimit.py -q` | 27 lulus; handshake stdio diuji manual |
 | Outbound (PDF/ICS/webhook) | `python -m pytest tests/test_outbound.py tests/test_outbound_integration.py -q` | 22 lulus; PDF nyata, slot bentrok ditolak |
 | CI | push ke `main` | dijalankan otomatis; Docker menjalankan red-team drift tier |
 
@@ -133,11 +135,12 @@ Belum terukur, menunggu pilot:
   sinkronisasi tier tanpa re-ingest (`PATCH /documents/{id}/tier`), audit,
   kepatuhan SOP, deviasi, persetujuan manusia, inbox, rate limit login
   persisten, streaming LLM opsional (`/ask/stream`), demo alur kepatuhan,
-  MCP server stdio untuk agen lokal, dan tiga aksi outbound setelah approval:
-  penawaran PDF, booking kunjungan + `.ics`, webhook bertanda tangan HMAC.
+  MCP server (stdio + HTTP) untuk agen lokal dengan rate limit per token, dan
+  tiga aksi outbound setelah approval: penawaran PDF, booking kunjungan +
+  `.ics`, webhook bertanda tangan HMAC.
 - **Berikutnya**: alur lead masuk -> klasifikasi -> draft balasan -> penawaran
   (0.11.0), pengukuran groundedness dengan model, rate limit per akun, role
-  approver terpisah, retensi audit otomatis, OAuth/rate limit per agen MCP.
+  approver terpisah, retensi audit otomatis, OAuth untuk MCP.
 - **Menengah**: integrasi sumber data operasional (CSV/API), laporan audit
   bulanan, deployment multi-tenant.
 - **Keputusan yang menunggu data**: apakah generator LLM lokal layak

@@ -19,7 +19,7 @@
 | `onprem_ai.nlp` | Training dan inference klasifikasi | `nlp/train.py`, `nlp/model.py` |
 | `onprem_ai.settings` | Satu sumber konfigurasi + path absolut | `settings.py` |
 | `onprem_ai.__main__` | CLI tunggal | `__main__.py` |
-| `onprem_ai.mcp_server` | Adapter MCP stdio untuk agen lokal | `mcp_server.py` |
+| `onprem_ai.mcp_server` | Adapter MCP (stdio/SSE/streamable-http) + rate limit per token | `mcp_server.py` |
 | `onprem_ai.outbound` | Artefak aksi setelah approval: PDF, `.ics`, webhook | `outbound/quotation.py`, `outbound/appointment.py`, `outbound/webhook.py`, `outbound/executor.py` |
 
 ## Alur permintaan `/ask`
