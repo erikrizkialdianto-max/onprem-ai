@@ -23,6 +23,7 @@ from sklearn.metrics.pairwise import cosine_similarity
 
 from onprem_ai import settings
 from onprem_ai.rag import retrieval as rag
+from onprem_ai.rag.acl import TANPA_ACL_EVAL
 
 MODEL_RERANK = settings.MODEL_RERANK_PATH
 
@@ -174,13 +175,13 @@ def muat_model():
     return _cache_model
 
 
-def retrieve_rerank(pertanyaan, k=8, kandidat=None):
+def retrieve_rerank(pertanyaan, k=8, kandidat=None, user_tier=TANPA_ACL_EVAL):
     """Retrieval hybrid -> rerank. Kembalikan list dengan skor = probabilitas."""
     paket = muat_model()
     pipeline = paket["pipeline"]
 
     if kandidat is None:
-        kandidat = rag.retrieve(pertanyaan, k)
+        kandidat = rag.retrieve(pertanyaan, k, user_tier=user_tier)
     if not kandidat:
         return []
 
@@ -198,12 +199,12 @@ def retrieve_rerank(pertanyaan, k=8, kandidat=None):
     return hasil
 
 
-def jawab_rerank(pertanyaan, k=8, ambang=None):
+def jawab_rerank(pertanyaan, k=8, ambang=None, user_tier=TANPA_ACL_EVAL):
     """Seperti rag.jawab(), tapi urutan & penolakan memakai reranker."""
     paket = muat_model()
     ambang = paket["ambang"] if ambang is None else ambang
 
-    hasil = retrieve_rerank(pertanyaan, k)
+    hasil = retrieve_rerank(pertanyaan, k, user_tier=user_tier)
     if not hasil or hasil[0]["prob"] < ambang:
         return rag._tidak_ditemukan()
 

@@ -33,6 +33,10 @@ TIER_SAH = (PUBLIC, RESTRICTED)
 # `document` supaya hanya ada satu sumber kebenaran.
 DEFAULT_TIER = RESTRICTED
 
+# Konstanta untuk skrip evaluasi: user_tier eksplisit bahwa "tanpa ACL"
+# adalah keadaan yang diizinkan untuk pengujian saja, bukan untuk produksi.
+TANPA_ACL_EVAL = "eval"
+
 STATIC_POLICY = {
     "produk.md": PUBLIC,
     "faq_operasional.md": PUBLIC,

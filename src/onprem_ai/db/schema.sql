@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS document (
     access_tier    TEXT NOT NULL CHECK (access_tier IN ('public', 'restricted')),
     owner          TEXT NOT NULL,
     classification TEXT NOT NULL,
+    tenant_id      TEXT NOT NULL DEFAULT 'default',
     valid_until    DATE,
     updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -33,15 +34,17 @@ CREATE TABLE IF NOT EXISTS app_user (
     password_hash TEXT NOT NULL,
     role          TEXT NOT NULL CHECK (role IN ('public', 'restricted', 'admin')),
     is_active     BOOLEAN NOT NULL DEFAULT TRUE,
+    tenant_id     TEXT NOT NULL DEFAULT 'default',
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS user_session (
     id         BIGSERIAL PRIMARY KEY,
     user_id    BIGINT NOT NULL REFERENCES app_user (id) ON DELETE CASCADE,
+    tenant_id  TEXT NOT NULL DEFAULT 'default',
     token_hash TEXT NOT NULL UNIQUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    expires_at TIMESTAMPTZ NOT NULL,
+    expires_at TIMESTAMPTZ,
     revoked_at TIMESTAMPTZ,
     ip         TEXT,
     user_agent TEXT
@@ -61,7 +64,8 @@ CREATE TABLE IF NOT EXISTS audit_event (
     sources    TEXT[] NOT NULL DEFAULT '{}',
     top_score  REAL,
     latency_ms INTEGER,
-    channel    TEXT NOT NULL DEFAULT 'api'
+    channel    TEXT NOT NULL DEFAULT 'api',
+    tenant_id  TEXT NOT NULL DEFAULT 'default'
 );
 
 CREATE INDEX IF NOT EXISTS idx_audit_event_ts ON audit_event (ts DESC);
@@ -80,7 +84,8 @@ CREATE TABLE IF NOT EXISTS compliance_check (
                    CHECK (engine IN ('rule', 'llm')),
     jumlah_temuan  INTEGER NOT NULL DEFAULT 0,
     latency_ms     INTEGER,
-    channel        TEXT NOT NULL DEFAULT 'api'
+    channel        TEXT NOT NULL DEFAULT 'api',
+    tenant_id      TEXT NOT NULL DEFAULT 'default'
 );
 
 CREATE INDEX IF NOT EXISTS idx_compliance_check_ts
@@ -99,7 +104,8 @@ CREATE TABLE IF NOT EXISTS compliance_finding (
     section_title TEXT,
     evidence      TEXT,
     reason        TEXT,
-    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    tenant_id     TEXT NOT NULL DEFAULT 'default'
 );
 
 CREATE INDEX IF NOT EXISTS idx_compliance_finding_check
@@ -120,7 +126,8 @@ CREATE TABLE IF NOT EXISTS deviation (
     created_by      TEXT,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     resolved_at     TIMESTAMPTZ,
-    resolution_note TEXT
+    resolution_note TEXT,
+    tenant_id       TEXT NOT NULL DEFAULT 'default'
 );
 
 CREATE INDEX IF NOT EXISTS idx_deviation_status ON deviation (status);
@@ -158,7 +165,8 @@ CREATE TABLE IF NOT EXISTS action_request (
     decided_at     TIMESTAMPTZ,
     decision_note  TEXT,
     executed_at    TIMESTAMPTZ,
-    execution_note TEXT
+    execution_note TEXT,
+    tenant_id      TEXT NOT NULL DEFAULT 'default'
 );
 
 CREATE INDEX IF NOT EXISTS idx_action_request_status
@@ -173,7 +181,8 @@ CREATE TABLE IF NOT EXISTS approval_event (
     actor_role  TEXT NOT NULL,
     decision    TEXT NOT NULL
                 CHECK (decision IN ('approved', 'rejected')),
-    note        TEXT
+    note        TEXT,
+    tenant_id   TEXT NOT NULL DEFAULT 'default'
 );
 
 CREATE INDEX IF NOT EXISTS idx_approval_event_action
@@ -197,7 +206,8 @@ CREATE TABLE IF NOT EXISTS quotation (
     total            BIGINT NOT NULL CHECK (total >= 0),
     file_path        TEXT NOT NULL,
     sha256           TEXT NOT NULL,
-    created_by       TEXT
+    created_by       TEXT,
+    tenant_id        TEXT NOT NULL DEFAULT 'default'
 );
 
 CREATE TABLE IF NOT EXISTS appointment (
@@ -214,7 +224,8 @@ CREATE TABLE IF NOT EXISTS appointment (
     ics_path         TEXT NOT NULL,
     sha256           TEXT NOT NULL,
     created_by       TEXT,
-    CHECK (selesai > mulai)
+    CHECK (selesai > mulai),
+    tenant_id        TEXT NOT NULL DEFAULT 'default'
 );
 
 CREATE INDEX IF NOT EXISTS idx_appointment_mulai ON appointment (mulai);
@@ -234,7 +245,8 @@ CREATE TABLE IF NOT EXISTS outbound_delivery (
     response_body   TEXT,
     error           TEXT,
     signature       TEXT,
-    sent_at         TIMESTAMPTZ
+    sent_at         TIMESTAMPTZ,
+    tenant_id       TEXT NOT NULL DEFAULT 'default'
 );
 
 CREATE INDEX IF NOT EXISTS idx_outbound_delivery_status
@@ -248,7 +260,8 @@ CREATE INDEX IF NOT EXISTS idx_outbound_delivery_status
 CREATE TABLE IF NOT EXISTS login_failure (
     id   BIGSERIAL PRIMARY KEY,
     ip   TEXT NOT NULL,
-    ts   TIMESTAMPTZ NOT NULL DEFAULT now()
+    ts   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    tenant_id TEXT NOT NULL DEFAULT 'default'
 );
 
 CREATE INDEX IF NOT EXISTS idx_login_failure_ip_ts

@@ -23,6 +23,7 @@ from sklearn.metrics.pairwise import cosine_similarity
 
 from onprem_ai import settings
 from onprem_ai.rag import acl, answerability
+from onprem_ai.rag.acl import TANPA_ACL_EVAL
 
 STORE = settings.INDEX_PATH
 
@@ -150,17 +151,17 @@ def _nilai_chunk(chunk, istilah, bobot, total_bobot, sim_emb, sim_tfidf):
     }
 
 
-def retrieve(pertanyaan, k=4, user_tier=None):
+def retrieve(pertanyaan, k=4, user_tier=TANPA_ACL_EVAL):
     """Hybrid retrieval: 55% embedding + 20% TF-IDF + 20% coverage + 5% judul.
 
-    user_tier=None  -> semua chunk (dipakai evaluasi kualitas retrieval).
-    user_tier diisi -> chunk di luar tier disaring dulu, seolah tidak ada.
+    user_tier=TANPA_ACL_EVAL  -> semua chunk (hanya untuk evaluasi).
+    user_tier diisi -> chunk di luar tier disaring dulu.
     """
     d = _muat()
     model = _muat_model()
 
     idx = np.arange(len(d["chunks"]))
-    if user_tier is not None:
+    if user_tier is not TANPA_ACL_EVAL:
         boleh = set(acl.tier_terlihat(user_tier))
         idx = np.array(
             [
@@ -195,7 +196,7 @@ def retrieve(pertanyaan, k=4, user_tier=None):
     return kandidat[:k]
 
 
-def retrieve_qdrant(pertanyaan, k=4, sumber_diizinkan=None, user_tier=acl.RESTRICTED):
+def retrieve_qdrant(pertanyaan, k=4, sumber_diizinkan=None, user_tier=TANPA_ACL_EVAL):
     """Sama seperti retrieve(), tapi kandidat vektor diambil dari Qdrant.
 
     user_tier        -> filter payload 'access_tier' di dalam query.
@@ -215,8 +216,12 @@ def retrieve_qdrant(pertanyaan, k=4, sumber_diizinkan=None, user_tier=acl.RESTRI
     if not titik:
         return []
 
-    peta = {c["id"]: i for i, c in enumerate(d["chunks"])}
-    idx = [peta[p.payload["id"]] for p in titik]
+    # Kalau user_tier evaluasi, lewati filter tier Qdrant juga
+    if user_tier is not TANPA_ACL_EVAL:
+        idx = [peta[p.payload["id"]] for p in titik
+               if acl.tier_dokumen(p.payload.get("source", "")) in acl.tier_terlihat(user_tier)]
+    else:
+        idx = [peta[p.payload["id"]] for p in titik]
     sim_emb = [float(p.score) for p in titik]
 
     q = d["vectorizer"].transform([pertanyaan])
@@ -309,14 +314,15 @@ def jawab(
             kosong["skor_teratas"] = round(hasil[0]["skor"], 3)
             return kosong
 
-    alasan = answerability.periksa(pertanyaan, [h["chunk"]["text"] for h in relevan])
+    # Gunakan hanya chunk yang akan ditampilkan (relevant[0]) agar answerability
+    # tidak lewat konteks lain yang tidak tampil di jawaban.
+    teratas = relevan[0]["chunk"]
+    alasan = answerability.periksa(pertanyaan, [teratas["text"]])
     if alasan:
         kosong = _tidak_ditemukan(alasan)
         kosong["user_tier"] = user_tier
         kosong["skor_teratas"] = round(hasil[0]["skor"], 3)
         return kosong
-
-    teratas = relevan[0]["chunk"]
     judul = teratas.get("heading") or ""
     isi = _potong(_bersih(teratas["text"]), MAKS_PANJANG_JAWABAN)
     jawaban = f"{judul}: {isi}" if judul and judul != "Umum" else isi

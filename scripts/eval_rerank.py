@@ -10,6 +10,7 @@ Jalankan:  python scripts/eval_rerank.py
 
 import _bootstrap  # noqa: F401
 
+from onprem_ai.rag.acl import TANPA_ACL_EVAL
 from onprem_ai.rag.rerank import jawab_rerank, muat_model, retrieve_rerank  # noqa: E402
 from onprem_ai.rag.retrieval import (
     jawab,  # noqa: E402
@@ -149,5 +150,5 @@ if __name__ == "__main__":
         f"Penolakan benar : baseline {a['tolak']}/{a['total_tolak']} -> rerank {b['tolak']}/{b['total_tolak']}"
     )
     print()
-    rank1("baseline", lambda q: retrieve(q, 8))
-    rank1("rerank", lambda q: retrieve_rerank(q, 8))
+    rank1("baseline", lambda q: retrieve(q, 8, user_tier=TANPA_ACL_EVAL))
+    rank1("rerank", lambda q: retrieve_rerank(q, 8, user_tier=TANPA_ACL_EVAL))

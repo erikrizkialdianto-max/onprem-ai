@@ -319,6 +319,41 @@ yang ia ajukan.
 Mengembalikan aksi + `artefak` (`penawaran`, `jadwal`, `webhook`). Admin atau
 pemohon saja.
 
+### POST /leads/intake
+
+Endpoint baru: klasifikasi lead otomatis dan buat aksi `pending` sesuai label.
+
+- **Label yang dihasilkan**: `closing`, `follow_up`, `harga`, `kompetitor`, `tidak_minat`
+- **Payload opsional**: sesuai label (untuk `harga` akan otomatis membuat `buat_penawaran` dengan payload contoh)
+- **Respons**: meliputi `klasifikasi`, `aksi` (status pending), `contoh`, dan `catatan`
+
+Contoh request:
+```bash
+curl -X POST http://127.0.0.1:8788/leads/intake \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"teks":"Owner minta pricelist dikirim minggu depan"}'
+```
+
+Respons contoh:
+```json
+{
+  "ok": true,
+  "klasifikasi": "harga",
+  "aksi": {
+    "id": 42,
+    "status": "pending",
+    "action_type": "buat_penawaran",
+    "payload": {
+      "pelanggan": {"nama": "Pelanggan Baru", "kontak": "0812"},
+      "items": [{"nama": "Produk Umum", "qty": 1, "harga": 100000}]
+    }
+  },
+  "contoh": "Penawaran produk",
+  "catatan": "Lead diklasifikasikan sebagai 'harga'. Aksi berstatus pending; admin lain harus menyetujui sebelum PDF/jadwal dibuat."
+}
+```
+
 ### POST /actions/{id}/approve
 
 Body `{"note": "..."}`. Hanya admin lain. Untuk aksi outbound, respons memuat

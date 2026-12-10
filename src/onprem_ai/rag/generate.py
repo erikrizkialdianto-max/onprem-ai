@@ -81,7 +81,7 @@ def _panggil_ollama(prompt, timeout=300, num_predict=200, skema=None):
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.URLError as e:
-        raise SystemExit(f"Tidak bisa menghubungi Ollama di {OLLAMA_URL}: {e}") from e
+        raise RuntimeError(f"Tidak bisa menghubungi Ollama di {OLLAMA_URL}: {e}") from e
 
 
 def _alir_ollama(prompt, timeout=300, num_predict=160):

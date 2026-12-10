@@ -12,6 +12,7 @@ Jalankan:  python scripts/eval_qdrant.py
 import _bootstrap  # noqa: F401
 
 from onprem_ai.rag import store as vektor  # noqa: E402
+from onprem_ai.rag.acl import TANPA_ACL_EVAL
 from onprem_ai.rag.retrieval import jawab, retrieve, retrieve_qdrant  # noqa: E402
 
 SET_UJI = [
@@ -74,8 +75,8 @@ def paritas():
         if sumber is None:
             continue
         n += 1
-        a = retrieve(tanya, 5)
-        b = retrieve_qdrant(tanya, 5)
+        a = retrieve(tanya, 5, user_tier=TANPA_ACL_EVAL)
+        b = retrieve_qdrant(tanya, 5, user_tier=TANPA_ACL_EVAL)
         id_a = a[0]["chunk"]["id"] if a else "-"
         id_b = b[0]["chunk"]["id"] if b else "-"
         tanda = "OK  " if id_a == id_b else "BEDA"

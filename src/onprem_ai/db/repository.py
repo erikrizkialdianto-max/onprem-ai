@@ -10,11 +10,15 @@ from onprem_ai.db.connection import koneksi
 # --- Dokumen & ACL ---------------------------------------------------------
 
 
-def dokumen_tier():
-    """Peta source_file -> access_tier. Sumber kebenaran ACL saat runtime."""
+def dokumen_tier(tenant_id="default"):
+    """Peta source_file -> access_tier. Sumber kebenaran ACL saat runtime.
+
+    Hanya mengembalikan dokumen yang sesuai tenant_id.
+    """
     with koneksi() as conn:
         baris = conn.execute(
-            "SELECT source_file, access_tier FROM document ORDER BY source_file"
+            "SELECT source_file, access_tier FROM document WHERE tenant_id = %s ORDER BY source_file",
+            (tenant_id,),
         ).fetchall()
     return {b["source_file"]: b["access_tier"] for b in baris}
 

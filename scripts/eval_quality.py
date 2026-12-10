@@ -9,6 +9,7 @@ Jalankan:  python scripts/eval.py
 
 import _bootstrap  # noqa: F401
 
+from onprem_ai.rag.acl import TANPA_ACL_EVAL
 from onprem_ai.rag.retrieval import jawab, retrieve  # noqa: E402
 
 # (pertanyaan, sumber yang benar, kata kunci yang wajib muncul di jawaban)
@@ -57,7 +58,7 @@ print("=" * 78)
 
 for tanya, sumber_benar, kata_kunci in SET_UJI:
     hasil = jawab(tanya)
-    hasil_retrieve = retrieve(tanya, k=4)
+    hasil_retrieve = retrieve(tanya, k=4, user_tier=TANPA_ACL_EVAL)
     urutan_sumber = [h["chunk"]["source"] for h in hasil_retrieve]
 
     if sumber_benar is None:
