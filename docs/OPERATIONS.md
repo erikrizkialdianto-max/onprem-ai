@@ -48,6 +48,24 @@ nssm start OnPremAI
 
 Belum ada unit systemd yang diuji; contoh di atas adalah target operasional.
 
+### MCP server untuk agen lokal
+
+MCP server memakai service layer yang sama dengan API, tanpa port HTTP baru:
+
+```powershell
+python -m onprem_ai mcp        # stdio; atau onprem-ai-mcp
+```
+
+Syaratnya sama dengan API: `DATABASE_URL` hidup dan Qdrant berisi index. Token
+diambil dari `POST /auth/login` dan dikirim sebagai argumen tool; tier tetap
+berasal dari token. Tool `propose_automated_action` hanya menulis antrean
+`pending`, tidak mengeksekusi aksi.
+
+Dengan Qdrant lokal, `storage/qdrant` hanya bisa dibuka satu proses. Hentikan
+`serve` sebelum menjalankan MCP, atau set `QDRANT_URL` ke Qdrant server. Proses
+MCP menutup Qdrant saat keluar, tetapi Ctrl+C mendadak tetap bisa meninggalkan
+lock sampai proses benar-benar berhenti.
+
 ## Mengubah dokumen
 
 1. Tambah/ubah file di `data/docs/*.md` (sertakan front-matter tier).

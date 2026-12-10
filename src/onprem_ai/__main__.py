@@ -7,6 +7,7 @@ CLI tunggal: python -m onprem_ai <perintah>
   predict      klasifikasi satu teks
   db migrate   buat/ubah skema + seed metadata dokumen
   user ...     kelola akun (create/list/disable/password)
+  mcp          jalankan MCP server stdio untuk agen lokal
 """
 
 import argparse
@@ -122,6 +123,13 @@ def cmd_compliance(args):
     return 0 if hasil["ringkasan"]["violation"] == 0 else 2
 
 
+def cmd_mcp(_args):
+    from onprem_ai.mcp_server import main as mcp_main
+
+    mcp_main()
+    return 0
+
+
 def cmd_user(args):
     from onprem_ai.auth import service as auth
     from onprem_ai.db import repository
@@ -207,6 +215,9 @@ def bangun_parser():
     s = sub.add_parser("db", help="operasi database")
     s.add_argument("aksi", choices=["migrate"])
     s.set_defaults(func=cmd_db)
+
+    s = sub.add_parser("mcp", help="jalankan MCP server stdio untuk agen lokal")
+    s.set_defaults(func=cmd_mcp)
 
     s = sub.add_parser("compliance", help="periksa kepatuhan terhadap SOP")
     sc = s.add_subparsers(dest="aksi", required=True)

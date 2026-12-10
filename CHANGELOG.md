@@ -3,6 +3,41 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan
 [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.9.0] - 2026-12-10
+
+### Ditambahkan
+
+- MCP server stdio (`python -m onprem_ai mcp` atau `onprem-ai-mcp`) dengan tiga
+  tool: `search_internal_sop`, `classify_lead_or_message`, dan
+  `propose_automated_action`.
+- Tool MCP memanggil service layer yang sama dengan API, bukan HTTP loopback:
+  token diverifikasi ke tabel `session`, tier berasal dari token, dan pencarian
+  tetap melewati filter tier + veto akhir PostgreSQL.
+- `propose_automated_action` hanya membuat `action_request` berstatus
+  `pending`. Tidak ada eksekusi otomatis; persetujuan tetap oleh admin lain.
+- Dependensi `mcp>=2.0,<3` dan console script `onprem-ai-mcp`.
+- `tests/test_mcp_server.py`: 17 tes tanpa database/Qdrant/model nyata
+  (token, tier, payload aksi, batas input, kegagalan infrastruktur).
+- Bagian **MCP (agent tooling)** di README dengan contoh konfigurasi Claude
+  Desktop dan OpenCode.
+
+### Batas yang dicatat
+
+- Transport masih stdio lokal; belum ada OAuth, rate limit per agen, atau
+  isolasi multi-tenant.
+- Token terlihat oleh klien MCP dan model. Gunakan akun demo/terbatas, bukan
+  token admin produksi.
+
+### Hasil terukur (lokal, 2026-12-10)
+
+- `python -m pytest tests -q`: **100 lulus** (91 unit + 9 integrasi).
+- Uji protokol dengan klien MCP stdio nyata: `initialize` berhasil,
+  `list_tools` mengembalikan tiga tool, `classify_lead_or_message` memberi label
+  `harga`, dan `search_internal_sop` menjawab "Apa itu PVC Board?" dengan
+  sitasi `produk.md` tier `public`.
+- Pemanggilan pertama lebih lambat (sekitar 37 detik) karena model embedding
+  dimuat dari disk; ini belum dioptimalkan.
+
 ## [0.8.0] - 2026-12-10
 
 ### Ditambahkan

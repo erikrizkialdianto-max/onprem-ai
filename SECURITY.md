@@ -4,8 +4,8 @@
 
 | Versi | Didukung |
 |---|---|
-| 0.4.x | Ya |
-| < 0.4 | Tidak |
+| 0.9.x | Ya |
+| < 0.9 | Tidak |
 
 ## Melaporkan kerentanan
 
@@ -33,6 +33,7 @@ dokumen yang tidak boleh keluar dari mesin.
 | Token sesi | Pencurian token, sesi menggantung | Token 32 byte, disimpan sebagai hash SHA-256, TTL 8 jam, dicabut saat logout/disable/ganti password |
 | Rahasia sistem | Prompt injection meminta `.env`/API key | Penjaga pola pada input, sensor ulang pada output, audit penolakan |
 | Jejak aktivitas | Penyangkalan akses | `audit_event` mencatat hasil dan alasan setiap permintaan `/ask` |
+| Token di klien MCP | Token terlihat oleh model/klien MCP | Token diverifikasi ulang ke tabel `session`; tier dari token; tool aksi hanya membuat `pending`, tidak mengeksekusi |
 
 Di luar cakupan (belum ada):
 
@@ -40,6 +41,8 @@ Di luar cakupan (belum ada):
 - Enkripsi at-rest untuk PostgreSQL dan index retrieval.
 - Isolasi multi-tenant.
 - Rotasi kunci enkripsi.
+- OAuth dan rate limit per agen untuk MCP; token MCP masih dipakai bersama
+  oleh klien dan model.
 
 ## Praktik deployment
 

@@ -18,7 +18,7 @@ pengguna.
 
 | | |
 |---|---|
-| Versi | 0.8.0 |
+| Versi | 0.9.0 |
 | Python | 3.12+ (diuji di 3.14.7, Windows) |
 | Database | PostgreSQL 15+ |
 | Lisensi | MIT |
@@ -75,6 +75,7 @@ tugas, bukan sekadar teks di dokumentasi.
 | Streaming LLM | `POST /ask/stream` (SSE: `meta` → `delta` → `selesai`); lihat `docs/STREAMING.md` |
 | Sinkronisasi tier | `PATCH /documents/{id}/tier` (admin): ubah PostgreSQL lalu payload Qdrant, tanpa re-embedding |
 | Veto akhir | Sebelum menjawab, sumber dicek ulang ke PostgreSQL; payload Qdrant yang tertinggal tidak bisa meloloskan dokumen |
+| MCP server | Tiga tool stdio untuk agen lokal: cari SOP, klasifikasi intent, ajukan aksi `pending` tanpa eksekusi |
 
 ---
 
@@ -259,6 +260,89 @@ Referensi lengkap (skema request/response, kode error): [docs/API.md](docs/API.m
 
 ---
 
+## MCP (agent tooling)
+
+Repo ini menyediakan MCP server **stdio** yang membungkus service layer yang
+sama dengan API. Agen lokal (Claude Desktop, OpenCode, atau klien MCP lain)
+bisa mencari SOP dan mengajukan aksi tanpa menyalakan server HTTP tambahan.
+
+| Tool | Setara | Yang dilakukan |
+|---|---|---|
+| `search_internal_sop` | `POST /ask` | Retrieval + filter tier + veto akhir PostgreSQL + audit (`channel="mcp"`) |
+| `classify_lead_or_message` | `POST /classify` | Klasifikasi intent dengan model lokal CPU |
+| `propose_automated_action` | `POST /actions` | Membuat aksi `pending`; **tidak mengeksekusi** apa pun |
+
+Jalankan:
+
+```powershell
+python -m pip install -e .      # dependensi termasuk mcp>=2.0,<3
+python -m onprem_ai mcp         # atau: onprem-ai-mcp
+```
+
+Server memakai `DATABASE_URL` dan Qdrant yang sama dengan API. Setiap tool
+menerima `token` sesi; dapatkan lewat `POST /auth/login`. Tier tetap ditentukan
+dari token, bukan dari argumen tool.
+
+Dengan Qdrant lokal (tanpa `QDRANT_URL`), direktori `storage/qdrant` hanya bisa
+dibuka satu proses. Hentikan API sebelum menjalankan MCP, atau arahkan
+`QDRANT_URL` ke Qdrant server agar keduanya bisa hidup bersamaan.
+
+Contoh konfigurasi Claude Desktop (`claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "onprem-ai": {
+      "command": "C:\\path\\ke\\venv\\Scripts\\python.exe",
+      "args": ["-m", "onprem_ai", "mcp"],
+      "env": {
+        "DATABASE_URL": "postgresql://onprem:...@127.0.0.1:5432/onprem_ai"
+      }
+    }
+  }
+}
+```
+
+Contoh konfigurasi OpenCode (`opencode.jsonc`):
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "onprem-ai": {
+        "type": "local",
+        "command": ["python", "-m", "onprem_ai", "mcp"],
+        "environment": {
+          "DATABASE_URL": "postgresql://onprem:...@127.0.0.1:5432/onprem_ai"
+        }
+      }
+    }
+  }
+}
+```
+
+Contoh pemanggilan (isi `TOKEN` dari hasil login):
+
+```text
+search_internal_sop(pertanyaan="Apa itu PVC Board?", token="TOKEN")
+classify_lead_or_message(teks="Boleh kurang harganya?", token="TOKEN")
+propose_automated_action(action_type="tutup_deviasi", target_id="7",
+                         reason="Temuan sudah ditindaklanjuti", token="TOKEN")
+```
+
+`propose_automated_action` untuk `tutup_deviasi` tetap memeriksa tier dokumen,
+status deviasi, dan pemilik/admin sebelum menulis antrean. Aksi tidak pernah
+dieksekusi oleh tool ini; admin lain harus menyetujuinya lewat
+`POST /actions/{id}/approve` (pemohon tidak boleh menyetujui aksinya sendiri).
+
+Batas jujur: transport masih stdio lokal, belum ada OAuth atau rate limit per
+agen. Token terlihat oleh klien MCP dan model, jadi gunakan akun demo/terbatas,
+bukan token admin produksi. Uji: `python -m pytest tests\test_mcp_server.py -q`
+(17 tes, tanpa database/Qdrant/model nyata).
+
+---
+
 ## Model keamanan
 
 | Kontrol | Implementasi |
@@ -292,7 +376,7 @@ powershell -File scripts\verify.ps1   # pytest + semua eval + smoke API
 | Answerability (held-out) | `python scripts\eval_answerability_heldout.py` | dijawab **3/5**; ditolak **4/5** |
 | Red-team | `python scripts\eval_redteam.py` | 12/12, termasuk drift tier |
 | Paritas Qdrant | `python scripts\eval_qdrant.py` | 12/12; filter dokumen lulus |
-| Unit + integrasi | `python -m pytest tests -q` | 83 passed dengan PostgreSQL (74 unit + 9 integrasi) |
+| Unit + integrasi | `python -m pytest tests -q` | 100 passed dengan PostgreSQL (91 unit + 9 integrasi) |
 | API end-to-end | `python scripts\smoke_api.py` | 25/25 (butuh server + DB) |
 | Klasifikasi NLP | `python -m onprem_ai train-nlp` | akurasi 72,7% pada data sintetis |
 

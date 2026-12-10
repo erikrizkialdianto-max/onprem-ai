@@ -26,7 +26,7 @@ Publik.
 {
   "ok": true,
   "layanan": "onprem-ai",
-  "versi": "0.8.0",
+  "versi": "0.9.0",
   "db": true,
   "qdrant": "lokal",
   "qdrant_siap": true,

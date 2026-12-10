@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "onprem-ai"
-version = "0.8.0"
+version = "0.9.0"
 description = "Asisten dokumen on-premise: RAG dengan ACL per tier, klasifikasi teks, PostgreSQL, dan uji red-team."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -35,6 +35,8 @@ dependencies = [
   "fastapi>=0.115",
   "uvicorn>=0.30",
   "psycopg[binary]>=3.2",
+  # MCP 2.x: FastMCP diganti MCPServer (from mcp.server.mcpserver).
+  "mcp>=2.0,<3",
 ]
 
 [project.optional-dependencies]
@@ -48,6 +50,7 @@ Changelog = "https://github.com/erikrizkialdianto-max/onprem-ai/blob/main/CHANGE
 
 [project.scripts]
 onprem-ai = "onprem_ai.__main__:main"
+onprem-ai-mcp = "onprem_ai.mcp_server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

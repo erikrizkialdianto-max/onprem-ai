@@ -1,0 +1,229 @@
+"""
+MCP server (stdio) yang membungkus service layer onprem-ai.
+
+Jalankan:
+    python -m onprem_ai mcp
+    # atau, setelah paket terpasang:
+    onprem-ai-mcp
+
+Tiga tool yang diekspos:
+
+1. ``search_internal_sop``   -> RAG + ACL + veto akhir, sama seperti POST /ask
+2. ``classify_lead_or_message`` -> model klasifikasi lokal, sama seperti /classify
+3. ``propose_automated_action`` -> hanya MENGAJUKAN aksi pending; tidak pernah
+   mengeksekusi. Persetujuan tetap dilakukan manusia lewat /actions/{id}/approve.
+
+Kenapa memanggil service layer, bukan HTTP loopback? Supaya tidak ada server
+tambahan yang harus hidup dan tidak ada token yang dikirim lewat jaringan.
+Token tetap diverifikasi ke tabel session; tier selalu berasal dari token,
+bukan dari argumen tool.
+
+Batas jujur:
+- Ini transport stdio untuk agen lokal (Claude Desktop, OpenCode, dsb.).
+  Belum ada OAuth, rate limit per agen, atau multi-tenant isolation.
+- Token terlihat oleh klien MCP dan model. Pakai akun demo/terbatas, jangan
+  token admin produksi.
+- ``propose_automated_action`` tidak menjalankan aksi apa pun; executor tetap
+  terpisah dan manusia yang menyetujui.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from mcp.server.mcpserver import MCPServer
+
+from onprem_ai import __version__, settings
+from onprem_ai.auth import service as auth
+from onprem_ai.compliance import approval
+from onprem_ai.db import connection, repository
+from onprem_ai.nlp import model as nlp
+from onprem_ai.rag import acl, answer, store
+
+INSTRUKSI = """
+Server ini memberi agen akses baca ke dokumen internal dan satu jalur aksi
+yang aman. Aturan yang harus dipatuhi agen:
+
+- Selalu kirim token sesi yang valid. Tier dokumen ditentukan dari token,
+  bukan dari argumen.
+- Jika search_internal_sop mengembalikan ditolak=true, jangan mengarang
+  jawaban. Sampaikan bahwa informasinya tidak ditemukan.
+- propose_automated_action hanya membuat antrean persetujuan. Jangan bilang
+  aksi sudah dijalankan; statusnya masih pending sampai admin menyetujui.
+- Jangan menampilkan token di jawaban akhir.
+""".strip()
+
+
+class Gagal(ValueError):
+    """Kesalahan yang aman ditampilkan ke klien MCP."""
+
+
+mcp = MCPServer(
+    name="onprem-ai",
+    title="On-Prem AI",
+    version=__version__,
+    instructions=INSTRUKSI,
+)
+
+
+def _pengguna(token: str) -> dict:
+    """Verifikasi token dan kembalikan identitas + tier. Fail-closed."""
+    if not settings.DATABASE_URL:
+        raise Gagal("DATABASE_URL belum diisi; MCP butuh PostgreSQL untuk sesi.")
+    token = (token or "").strip()
+    if not token:
+        raise Gagal("Token wajib diisi.")
+    user = auth.user_dari_token(token)
+    if not user:
+        raise Gagal("Token tidak valid atau sesi sudah berakhir.")
+    # Sama seperti API: muat ulang tier supaya perubahan PATCH langsung berlaku.
+    acl.set_tier_map(repository.dokumen_tier())
+    return user
+
+
+def _hasil_gagal(exc: Exception) -> dict[str, Any]:
+    return {"ok": False, "error": str(exc)}
+
+
+@mcp.tool(
+    description=(
+        "Cari jawaban di SOP/dokumen internal. Mematuhi ACL tier dari token: "
+        "akun public tidak bisa melihat dokumen restricted. Mengembalikan "
+        "jawaban + sitasi, atau ditolak=true bila bukti tidak cukup."
+    )
+)
+def search_internal_sop(pertanyaan: str, token: str, k: int = 4) -> dict[str, Any]:
+    """Jawab pertanyaan dari dokumen internal dengan sitasi dan ACL."""
+    try:
+        pertanyaan = (pertanyaan or "").strip()
+        if not pertanyaan:
+            raise Gagal("Pertanyaan wajib diisi.")
+        if not 1 <= k <= 10:
+            raise Gagal("k harus antara 1 dan 10.")
+        user = _pengguna(token)
+        hasil = answer.ask(
+            pertanyaan,
+            user_tier=user["tier"],
+            k=k,
+            pengguna=user,
+            channel="mcp",
+        )
+        return {"ok": True, "tool": "search_internal_sop", **hasil}
+    except Gagal as exc:
+        return _hasil_gagal(exc)
+    except RuntimeError as exc:
+        # Infrastruktur belum siap (Qdrant/DB). Jangan menyamar sebagai kosong.
+        return _hasil_gagal(exc)
+
+
+@mcp.tool(
+    description=(
+        "Klasifikasi pesan/lead menjadi closing, follow_up, harga, kompetitor, "
+        "atau tidak_minat. Model lokal CPU; tidak mengirim data ke cloud."
+    )
+)
+def classify_lead_or_message(teks: str, token: str) -> dict[str, Any]:
+    """Klasifikasi intent satu pesan dengan model lokal."""
+    try:
+        teks = (teks or "").strip()
+        if not teks:
+            raise Gagal("Teks wajib diisi.")
+        user = _pengguna(token)
+        hasil = nlp.klasifikasi(teks)
+        return {
+            "ok": True,
+            "tool": "classify_lead_or_message",
+            "oleh": user["email"],
+            **hasil,
+        }
+    except Gagal as exc:
+        return _hasil_gagal(exc)
+    except FileNotFoundError as exc:
+        return _hasil_gagal(exc)
+
+
+@mcp.tool(
+    description=(
+        "Ajukan aksi ke antrean human-in-the-loop. Aksi TIDAK dieksekusi; "
+        "statusnya pending sampai admin lain menyetujui. Untuk action_type "
+        "'tutup_deviasi', target_id adalah id deviasi dan aturan tier/pemilik "
+        "deviasi tetap berlaku."
+    )
+)
+def propose_automated_action(
+    action_type: str,
+    target_id: str,
+    reason: str,
+    token: str,
+) -> dict[str, Any]:
+    """Buat action_request berstatus pending, tanpa eksekusi."""
+    try:
+        user = _pengguna(token)
+        action_type = (action_type or "").strip()
+        target_id = (target_id or "").strip()
+        reason = (reason or "").strip()
+        if len(action_type) < 3:
+            raise Gagal("action_type minimal 3 karakter.")
+        if not target_id:
+            raise Gagal("target_id wajib diisi.")
+        if len(reason) < 3:
+            raise Gagal("reason minimal 3 karakter.")
+
+        if action_type == "tutup_deviasi":
+            try:
+                deviasi_id = int(target_id)
+            except ValueError as exc:
+                raise Gagal("target_id untuk tutup_deviasi harus id integer.") from exc
+            dev = repository.ambil_deviasi(deviasi_id)
+            if not dev:
+                raise Gagal(f"Deviasi {deviasi_id} tidak ditemukan.")
+            tier_boleh = acl.tier_terlihat(user["tier"])
+            if acl.tier_dokumen(dev["source_file"]) not in tier_boleh:
+                raise Gagal("Tidak boleh mengusulkan aksi untuk deviasi ini.")
+            if dev["status"] == "resolved":
+                raise Gagal("Deviasi sudah resolved.")
+            boleh, alasan = approval.boleh_menindaklanjuti(dev, user)
+            if not boleh:
+                raise Gagal(alasan or "Tidak boleh menindaklanjuti deviasi ini.")
+            payload = {"deviation_id": deviasi_id}
+        else:
+            payload = {"target_id": target_id}
+
+        aksi = repository.buat_action_request(
+            user["email"], action_type, payload, reason
+        )
+        return {
+            "ok": True,
+            "tool": "propose_automated_action",
+            "catatan": (
+                "Aksi hanya diajukan. Belum dieksekusi; menunggu persetujuan "
+                "admin lewat POST /actions/{id}/approve."
+            ),
+            "aksi": aksi,
+        }
+    except Gagal as exc:
+        return _hasil_gagal(exc)
+
+
+def main() -> None:
+    """Titik masuk console script `onprem-ai-mcp`."""
+    if not settings.DATABASE_URL:
+        raise SystemExit(
+            "DATABASE_URL wajib diisi untuk MCP server. Lihat .env.example."
+        )
+    if not connection.sehat():
+        raise SystemExit(
+            f"PostgreSQL tidak bisa dihubungi: {settings.DATABASE_URL}. "
+            "Jalankan database lalu: python -m onprem_ai db migrate"
+        )
+    acl.set_tier_map(repository.dokumen_tier())
+    try:
+        mcp.run("stdio")
+    finally:
+        # Lepaskan Qdrant lokal supaya direktori storage/qdrant tidak terkunci
+        # setelah klien MCP keluar.
+        store.tutup()
+
+
+if __name__ == "__main__":
+    main()

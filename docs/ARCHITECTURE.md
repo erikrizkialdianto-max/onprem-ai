@@ -19,6 +19,7 @@
 | `onprem_ai.nlp` | Training dan inference klasifikasi | `nlp/train.py`, `nlp/model.py` |
 | `onprem_ai.settings` | Satu sumber konfigurasi + path absolut | `settings.py` |
 | `onprem_ai.__main__` | CLI tunggal | `__main__.py` |
+| `onprem_ai.mcp_server` | Adapter MCP stdio untuk agen lokal | `mcp_server.py` |
 
 ## Alur permintaan `/ask`
 
@@ -57,6 +58,21 @@
 8. repository.catat_audit(...)
    - pertanyaan, role, outcome, reason, sources, top_score, latency_ms
 ```
+
+## Adapter MCP
+
+`mcp_server.py` tidak menduplikasi logika dan tidak memanggil HTTP loopback.
+Tool memanggil service layer yang sama dengan API:
+
+```
+search_internal_sop      -> auth.user_dari_token -> answer.ask(channel="mcp")
+classify_lead_or_message -> auth.user_dari_token -> nlp.klasifikasi
+propose_automated_action -> auth.user_dari_token -> repository.buat_action_request
+```
+
+Konsekuensinya, filter tier, veto akhir PostgreSQL, audit, dan aturan
+persetujuan tetap satu sumber kebenaran. Tool aksi hanya menulis status
+`pending`; tidak ada executor yang dipanggil dari MCP.
 
 ## Skor retrieval
 
