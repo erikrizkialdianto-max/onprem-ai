@@ -66,6 +66,52 @@ Dengan Qdrant lokal, `storage/qdrant` hanya bisa dibuka satu proses. Hentikan
 MCP menutup Qdrant saat keluar, tetapi Ctrl+C mendadak tetap bisa meninggalkan
 lock sampai proses benar-benar berhenti.
 
+### Aksi outbound (penawaran, jadwal, webhook)
+
+Aksi outbound hanya berjalan setelah admin **lain** menyetujui. Artefak ditulis
+ke `OUTBOUND_DIR` (default `storage/outbound`):
+
+| Aksi | Berkas | Database |
+|---|---|---|
+| `buat_penawaran` | `penawaran-<id>.pdf` | `quotation` (nomor, total, sha256) |
+| `jadwalkan_kunjungan` | `kunjungan-<id>.ics` | `appointment` (slot unik) |
+| `kirim_webhook` | - | `outbound_delivery` (status, attempts, signature) |
+
+Konfigurasi webhook di `.env`/environment:
+
+```dotenv
+OUTBOUND_WEBHOOK_ALLOWLIST=https://crm.contoh.id
+OUTBOUND_WEBHOOK_SECRET=minimal-16-karakter-acak
+OUTBOUND_TIMEOUT_SECONDS=5
+COMPANY_NAME=Toko Bahan Bangunan
+COMPANY_ADDRESS=Jl. Contoh No. 1
+COMPANY_PHONE=021-000000
+```
+
+Allowlist kosong = webhook mati. Jangan memakai `http` untuk host non-loopback.
+Restart API setelah mengubah environment.
+
+Memeriksa dan mengambil artefak:
+
+```powershell
+curl http://127.0.0.1:8788/actions/12 -H "Authorization: Bearer <token>"
+curl -o penawaran.pdf http://127.0.0.1:8788/actions/12/penawaran `
+  -H "Authorization: Bearer <token>"
+curl -o kunjungan.ics http://127.0.0.1:8788/actions/12/jadwal `
+  -H "Authorization: Bearer <token>"
+```
+
+Bila `eksekusi.status` = `gagal`, approval tetap sah. Baca
+`execution_note`, perbaiki penyebabnya (mis. slot bentrok atau host webhook
+mati), lalu:
+
+```powershell
+curl -X POST http://127.0.0.1:8788/actions/12/execute `
+  -H "Authorization: Bearer <token-admin>"
+```
+
+Perintah ini idempoten: PDF/ICS/webhook yang sudah ada tidak dibuat ulang.
+
 ## Mengubah dokumen
 
 1. Tambah/ubah file di `data/docs/*.md` (sertakan front-matter tier).
@@ -114,6 +160,7 @@ Yang perlu dibackup:
 | Koleksi Qdrant | `storage/qdrant/` atau volume | Ya (`ingest --qdrant`) |
 | Model NLP | `storage/models/model_nlp.joblib` | Ya (`train-nlp`) |
 | Dokumen sumber | `data/docs/` | Tidak — masuk repo |
+| PDF/ICS outbound | `storage/outbound/` | Tidak — buat ulang lewat retry bila data pelanggan masih ada |
 
 Uji restore secara berkala. Backup yang belum pernah direstore belum terbukti.
 
@@ -146,7 +193,7 @@ DELETE FROM audit_event WHERE ts < now() - interval '365 days';
 1. `powershell -File scripts\verify.ps1` — semua lulus.
 2. `python scripts\eval_bersih.py` — angka tidak berubah tanpa alasan yang
    dicatat di CHANGELOG.
-3. `python scripts\eval_redteam.py` — 11/11.
+3. `python scripts\eval_redteam.py` — 12/12.
 4. Perbarui `CHANGELOG.md` dan versi di `pyproject.toml` + `__init__.py`.
 5. Commit dengan format Conventional Commits, tag `vX.Y.Z`.
 6. Uji restore backup terakhir di database sementara.

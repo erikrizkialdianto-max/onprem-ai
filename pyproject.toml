@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "onprem-ai"
-version = "0.9.0"
+version = "0.10.0"
 description = "Asisten dokumen on-premise: RAG dengan ACL per tier, klasifikasi teks, PostgreSQL, dan uji red-team."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -30,6 +30,7 @@ dependencies = [
   "scikit-learn==1.9.1",
   "joblib==1.6.0",
   "pypdf==6.21.4",
+  "fpdf2>=2.9,<3",
   "model2vec==0.11.0",
   "qdrant-client==1.20.0",
   "fastapi>=0.115",

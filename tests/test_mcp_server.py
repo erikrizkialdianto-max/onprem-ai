@@ -272,6 +272,56 @@ def test_aksi_deviasi_resolved_ditolak(database, monkeypatch):
     assert "resolved" in hasil["error"]
 
 
+def test_aksi_outbound_memvalidasi_dan_menyimpan_payload(database, monkeypatch):
+    dipanggil = {}
+
+    def buat_tiruan(requested_by, action_type, payload, reason):
+        dipanggil.update(action_type=action_type, payload=payload)
+        return {"id": 13, "status": "pending"}
+
+    monkeypatch.setattr(auth, "user_dari_token", lambda _token: TERBATAS)
+    monkeypatch.setattr(repository, "buat_action_request", buat_tiruan)
+
+    payload = {
+        "pelanggan": {"nama": "Toko Sumber Makmur"},
+        "items": [{"nama": "PVC Board 12 mm", "qty": 2, "harga": 225000}],
+    }
+    hasil = propose_automated_action(
+        "buat_penawaran", "lead-42", "Toko minta penawaran", "token", payload=payload
+    )
+
+    assert hasil["ok"] is True
+    assert dipanggil["action_type"] == "buat_penawaran"
+    assert dipanggil["payload"] == payload
+
+
+def test_aksi_outbound_tanpa_payload_ditolak(database, monkeypatch):
+    monkeypatch.setattr(auth, "user_dari_token", lambda _token: TERBATAS)
+    hasil = propose_automated_action(
+        "buat_penawaran", "lead-42", "Toko minta penawaran", "token"
+    )
+    assert hasil["ok"] is False
+    assert "payload wajib" in hasil["error"]
+
+
+def test_aksi_outbound_payload_salah_ditolak(database, monkeypatch):
+    monkeypatch.setattr(auth, "user_dari_token", lambda _token: TERBATAS)
+    monkeypatch.setattr(
+        repository,
+        "buat_action_request",
+        lambda *a, **k: pytest.fail("payload salah tidak boleh masuk antrean"),
+    )
+    hasil = propose_automated_action(
+        "buat_penawaran",
+        "lead-42",
+        "Toko minta penawaran",
+        "token",
+        payload={"items": []},
+    )
+    assert hasil["ok"] is False
+    assert "minimal satu" in hasil["error"]
+
+
 def test_main_menolak_tanpa_database(monkeypatch):
     from onprem_ai import mcp_server
 

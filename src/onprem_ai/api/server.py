@@ -32,6 +32,7 @@ from onprem_ai.compliance import approval
 from onprem_ai.compliance import service as compliance
 from onprem_ai.db import connection, repository
 from onprem_ai.nlp import model as nlp
+from onprem_ai.outbound import executor as outbound
 from onprem_ai.rag import acl, answer, generate, store
 
 BATAS_LOGIN = 5
@@ -598,6 +599,11 @@ def ajukan_aksi(body: AksiBody, user=Depends(pengguna_sekarang)):
         boleh, alasan = approval.boleh_menindaklanjuti(dev, user)
         if not boleh:
             raise HTTPException(status_code=403, detail=alasan)
+    elif outbound.perlu_eksekusi(body.action_type):
+        try:
+            outbound.validasi(body.action_type, body.payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     aksi = repository.buat_action_request(
         user["email"], body.action_type, body.payload, body.reason
     )
@@ -647,6 +653,14 @@ def _putuskan(action_id, decision, body, user):
         raise HTTPException(status_code=kode, detail=pesan) from exc
     if not hasil:
         raise HTTPException(status_code=404, detail="Aksi tidak ditemukan.")
+
+    # Approval sudah commit. Eksekusi outbound berjalan di luar transaksi:
+    # kalau gagal, keputusan tetap sah dan alasannya tersimpan untuk retry.
+    if hasil["status"] == "approved" and outbound.perlu_eksekusi(hasil["action_type"]):
+        eksekusi = outbound.eksekusi(hasil, user)
+        segar = repository.ambil_action_request(action_id)
+        if segar:
+            hasil = {**segar, "eksekusi": eksekusi}
     return {"ok": True, "aksi": hasil}
 
 
@@ -658,3 +672,85 @@ def setujui_aksi(action_id: int, body: KeputusanBody, user=Depends(hanya_admin))
 @app.post("/actions/{action_id}/reject")
 def tolak_aksi(action_id: int, body: KeputusanBody, user=Depends(hanya_admin)):
     return _putuskan(action_id, "rejected", body, user)
+
+
+def _boleh_melihat_aksi(aksi, user):
+    if user["role"] == "admin":
+        return True
+    pemohon = (aksi.get("requested_by") or "").strip().lower()
+    return bool(pemohon) and pemohon == user["email"].strip().lower()
+
+
+@app.post("/actions/{action_id}/execute")
+def eksekusi_aksi(action_id: int, user=Depends(hanya_admin)):
+    """Retry manual untuk aksi outbound yang disetujui tetapi belum berhasil."""
+    aksi = repository.ambil_action_request(action_id)
+    if not aksi:
+        raise HTTPException(status_code=404, detail="Aksi tidak ditemukan.")
+    if not outbound.perlu_eksekusi(aksi["action_type"]):
+        raise HTTPException(status_code=400, detail="Aksi ini bukan aksi outbound.")
+    if aksi["status"] != "approved":
+        raise HTTPException(status_code=409, detail="Aksi belum disetujui.")
+    try:
+        eksekusi = outbound.eksekusi(aksi, user)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    segar = repository.ambil_action_request(action_id) or aksi
+    return {
+        "ok": eksekusi["status"] in ("executed", "idempoten", "sudah_dieksekusi"),
+        "aksi": {**segar, "eksekusi": eksekusi},
+    }
+
+
+@app.get("/actions/{action_id}")
+def detail_aksi(action_id: int, user=Depends(pengguna_sekarang)):
+    aksi = repository.ambil_action_request(action_id)
+    if not aksi:
+        raise HTTPException(status_code=404, detail="Aksi tidak ditemukan.")
+    if not _boleh_melihat_aksi(aksi, user):
+        raise HTTPException(status_code=403, detail="Tidak boleh melihat aksi ini.")
+    return {
+        "ok": True,
+        "aksi": {**aksi, "payload": outbound.payload_aman(aksi)},
+        "artefak": outbound.ringkas_artefak(aksi),
+    }
+
+
+@app.get("/actions/{action_id}/penawaran")
+def unduh_penawaran(action_id: int, user=Depends(pengguna_sekarang)):
+    aksi = repository.ambil_action_request(action_id)
+    if not aksi:
+        raise HTTPException(status_code=404, detail="Aksi tidak ditemukan.")
+    if not _boleh_melihat_aksi(aksi, user):
+        raise HTTPException(status_code=403, detail="Tidak boleh melihat aksi ini.")
+    penawaran = repository.ambil_penawaran(action_id)
+    if not penawaran:
+        raise HTTPException(status_code=404, detail="Penawaran belum dibuat.")
+    path = Path(penawaran["file_path"])
+    if not path.is_file():
+        raise HTTPException(status_code=410, detail="Berkas penawaran hilang.")
+    return FileResponse(
+        path,
+        media_type="application/pdf",
+        filename=f"penawaran-{penawaran['nomor']}.pdf",
+    )
+
+
+@app.get("/actions/{action_id}/jadwal")
+def unduh_jadwal(action_id: int, user=Depends(pengguna_sekarang)):
+    aksi = repository.ambil_action_request(action_id)
+    if not aksi:
+        raise HTTPException(status_code=404, detail="Aksi tidak ditemukan.")
+    if not _boleh_melihat_aksi(aksi, user):
+        raise HTTPException(status_code=403, detail="Tidak boleh melihat aksi ini.")
+    jadwal = repository.ambil_jadwal(action_id)
+    if not jadwal:
+        raise HTTPException(status_code=404, detail="Jadwal belum dibuat.")
+    path = Path(jadwal["ics_path"])
+    if not path.is_file():
+        raise HTTPException(status_code=410, detail="Berkas jadwal hilang.")
+    return FileResponse(
+        path,
+        media_type="text/calendar",
+        filename=f"kunjungan-{action_id}.ics",
+    )

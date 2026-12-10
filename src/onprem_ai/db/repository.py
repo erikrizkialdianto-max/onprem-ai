@@ -616,6 +616,210 @@ def putuskan_action_request(action_id, decision, aktor, note):
         return {**hasil, "eksekusi": eksekusi}
 
 
+def tandai_aksi_tereksekusi(action_id, note):
+    """Tandai aksi selesai. None kalau sudah pernah dieksekusi (idempoten)."""
+    with koneksi() as conn:
+        return conn.execute(
+            """
+            UPDATE action_request
+            SET executed_at = now(), execution_note = %s
+            WHERE id = %s AND executed_at IS NULL
+            RETURNING *
+            """,
+            (note, action_id),
+        ).fetchone()
+
+
+def catat_eksekusi_gagal(action_id, note):
+    """Simpan alasan gagal tanpa mengubah status approval atau executed_at."""
+    with koneksi() as conn:
+        return conn.execute(
+            """
+            UPDATE action_request
+            SET execution_note = %s
+            WHERE id = %s AND executed_at IS NULL
+            RETURNING *
+            """,
+            (note, action_id),
+        ).fetchone()
+
+
+def simpan_penawaran(
+    action_id,
+    nomor,
+    pelanggan_nama,
+    pelanggan_kontak,
+    items,
+    subtotal,
+    diskon,
+    total,
+    file_path,
+    sha256,
+    created_by=None,
+):
+    with koneksi() as conn:
+        baris = conn.execute(
+            """
+            INSERT INTO quotation
+                (action_id, nomor, pelanggan_nama, pelanggan_kontak, items,
+                 subtotal, diskon, total, file_path, sha256, created_by)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (action_id) DO NOTHING
+            RETURNING *
+            """,
+            (
+                action_id,
+                nomor,
+                pelanggan_nama,
+                pelanggan_kontak,
+                Jsonb(items),
+                subtotal,
+                diskon,
+                total,
+                file_path,
+                sha256,
+                created_by,
+            ),
+        ).fetchone()
+        if not baris:
+            baris = conn.execute(
+                "SELECT * FROM quotation WHERE action_id = %s", (action_id,)
+            ).fetchone()
+    return baris
+
+
+def ambil_penawaran(action_id):
+    with koneksi() as conn:
+        return conn.execute(
+            "SELECT * FROM quotation WHERE action_id = %s", (action_id,)
+        ).fetchone()
+
+
+def simpan_jadwal(
+    action_id,
+    pelanggan_nama,
+    pelanggan_kontak,
+    mulai,
+    selesai,
+    lokasi,
+    catatan,
+    ics_path,
+    sha256,
+    created_by=None,
+):
+    with koneksi() as conn:
+        baris = conn.execute(
+            """
+            INSERT INTO appointment
+                (action_id, pelanggan_nama, pelanggan_kontak, mulai, selesai,
+                 lokasi, catatan, ics_path, sha256, created_by)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (action_id) DO NOTHING
+            RETURNING *
+            """,
+            (
+                action_id,
+                pelanggan_nama,
+                pelanggan_kontak,
+                mulai,
+                selesai,
+                lokasi,
+                catatan,
+                ics_path,
+                sha256,
+                created_by,
+            ),
+        ).fetchone()
+        if not baris:
+            baris = conn.execute(
+                "SELECT * FROM appointment WHERE action_id = %s", (action_id,)
+            ).fetchone()
+    return baris
+
+
+def ambil_jadwal(action_id):
+    with koneksi() as conn:
+        return conn.execute(
+            "SELECT * FROM appointment WHERE action_id = %s", (action_id,)
+        ).fetchone()
+
+
+def slot_terpakai(mulai):
+    """True kalau sudah ada kunjungan yang mulai pada waktu yang sama.
+
+    Unique constraint di tabel tetap menjadi penjaga terakhir; fungsi ini
+    hanya memberi pesan yang ramah sebelum INSERT dicoba.
+    """
+    with koneksi() as conn:
+        return (
+            conn.execute(
+                "SELECT 1 FROM appointment WHERE mulai = %s", (mulai,)
+            ).fetchone()
+            is not None
+        )
+
+
+def ambil_atau_buat_outbound(action_id, event, url, idempotency_key, signature):
+    """Satu baris pengiriman per aksi. Retry memakai idempotency key yang sama."""
+    with koneksi() as conn:
+        baris = conn.execute(
+            "SELECT * FROM outbound_delivery WHERE action_id = %s", (action_id,)
+        ).fetchone()
+        if baris:
+            return baris
+        return conn.execute(
+            """
+            INSERT INTO outbound_delivery
+                (action_id, event, url, idempotency_key, signature)
+            VALUES (%s, %s, %s, %s, %s)
+            RETURNING *
+            """,
+            (action_id, event, url, idempotency_key, signature),
+        ).fetchone()
+
+
+def selesai_outbound(
+    action_id,
+    status,
+    *,
+    response_status=None,
+    response_body=None,
+    error=None,
+    signature=None,
+):
+    with koneksi() as conn:
+        return conn.execute(
+            """
+            UPDATE outbound_delivery
+            SET status = %s,
+                attempts = attempts + 1,
+                response_status = COALESCE(%s, response_status),
+                response_body = COALESCE(%s, response_body),
+                error = %s,
+                signature = COALESCE(%s, signature),
+                sent_at = CASE WHEN %s = 'sent' THEN now() ELSE sent_at END
+            WHERE action_id = %s
+            RETURNING *
+            """,
+            (
+                status,
+                response_status,
+                response_body,
+                error,
+                signature,
+                status,
+                action_id,
+            ),
+        ).fetchone()
+
+
+def ambil_outbound(action_id):
+    with koneksi() as conn:
+        return conn.execute(
+            "SELECT * FROM outbound_delivery WHERE action_id = %s", (action_id,)
+        ).fetchone()
+
+
 def _eksekusi_aksi(conn, aksi, aktor, note):
     """Eksekusi aksi deterministik yang sudah disetujui. Raise = rollback."""
     if aksi["action_type"] != "tutup_deviasi":

@@ -38,6 +38,7 @@ from onprem_ai.auth import service as auth
 from onprem_ai.compliance import approval
 from onprem_ai.db import connection, repository
 from onprem_ai.nlp import model as nlp
+from onprem_ai.outbound import executor as outbound
 from onprem_ai.rag import acl, answer, store
 
 INSTRUKSI = """
@@ -147,7 +148,9 @@ def classify_lead_or_message(teks: str, token: str) -> dict[str, Any]:
         "Ajukan aksi ke antrean human-in-the-loop. Aksi TIDAK dieksekusi; "
         "statusnya pending sampai admin lain menyetujui. Untuk action_type "
         "'tutup_deviasi', target_id adalah id deviasi dan aturan tier/pemilik "
-        "deviasi tetap berlaku."
+        "deviasi tetap berlaku. Untuk 'buat_penawaran', 'jadwalkan_kunjungan', "
+        "atau 'kirim_webhook', kirim payload objek yang sama seperti POST "
+        "/actions; payload divalidasi sebelum masuk antrean."
     )
 )
 def propose_automated_action(
@@ -155,6 +158,7 @@ def propose_automated_action(
     target_id: str,
     reason: str,
     token: str,
+    payload: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Buat action_request berstatus pending, tanpa eksekusi."""
     try:
@@ -186,6 +190,13 @@ def propose_automated_action(
             if not boleh:
                 raise Gagal(alasan or "Tidak boleh menindaklanjuti deviasi ini.")
             payload = {"deviation_id": deviasi_id}
+        elif outbound.perlu_eksekusi(action_type):
+            if not isinstance(payload, dict) or not payload:
+                raise Gagal(f"payload wajib diisi untuk aksi {action_type}.")
+            try:
+                outbound.validasi(action_type, payload)
+            except ValueError as exc:
+                raise Gagal(str(exc)) from exc
         else:
             payload = {"target_id": target_id}
 

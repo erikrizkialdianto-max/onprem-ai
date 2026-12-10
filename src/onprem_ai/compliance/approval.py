@@ -18,8 +18,9 @@ TRANSISI_DEVIASI = {
     "resolved": set(),
 }
 
-# Aksi yang boleh dieksekusi otomatis SETELAH disetujui admin. Aksi lain
-# hanya dicatat dan menunggu executor terpisah.
+# Aksi yang dieksekusi DI DALAM transaksi approval. Aksi outbound (PDF,
+# jadwal, webhook) sengaja tidak ada di sini karena menyentuh file/jaringan;
+# executor-nya berjalan setelah approval commit (lihat outbound/executor.py).
 AKSI_DETERMINISTIK = {"tutup_deviasi"}
 
 

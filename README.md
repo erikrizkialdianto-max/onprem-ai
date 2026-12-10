@@ -18,7 +18,7 @@ pengguna.
 
 | | |
 |---|---|
-| Versi | 0.9.0 |
+| Versi | 0.10.0 |
 | Python | 3.12+ (diuji di 3.14.7, Windows) |
 | Database | PostgreSQL 15+ |
 | Lisensi | MIT |
@@ -67,7 +67,8 @@ tugas, bukan sekadar teks di dokumentasi.
 | Audit | Tabel `audit_event`: pertanyaan, role, hasil, alasan, sumber, skor, latensi |
 | Kepatuhan SOP | Aturan yang disepakati (`data/compliance/rules.json`), temuan bersitasi, status `compliant`/`violation`/`unclear` |
 | Tindak lanjut | Deviasi `open` → `acknowledged` → `resolved` + riwayat follow-up |
-| Persetujuan manusia | Aksi `pending` hanya bisa disetujui admin lain; aksi deterministik dieksekusi dalam transaksi yang sama |
+| Persetujuan manusia | Aksi `pending` hanya bisa disetujui admin lain; `tutup_deviasi` dieksekusi dalam transaksi, aksi outbound dieksekusi setelah approval commit |
+| Aksi outbound | `buat_penawaran` (PDF), `jadwalkan_kunjungan` (slot unik + `.ics`), `kirim_webhook` (HMAC, allowlist); semua hanya setelah admin lain menyetujui |
 | Inbox tindak lanjut | `GET /notifications`: deviasi terbuka, aksi menunggu, dan untuk admin: aksi yang perlu disetujui |
 | Klasifikasi teks | 5 label (`closing`, `follow_up`, `harga`, `kompetitor`, `tidak_minat`), TF-IDF + Logistic Regression |
 | Vector store | numpy (default, tanpa server) atau Qdrant (server/lokal) dengan paritas hasil |
@@ -329,17 +330,72 @@ search_internal_sop(pertanyaan="Apa itu PVC Board?", token="TOKEN")
 classify_lead_or_message(teks="Boleh kurang harganya?", token="TOKEN")
 propose_automated_action(action_type="tutup_deviasi", target_id="7",
                          reason="Temuan sudah ditindaklanjuti", token="TOKEN")
+propose_automated_action(
+    action_type="buat_penawaran", target_id="lead-42",
+    payload={"pelanggan": {"nama": "Toko Sumber Makmur"},
+             "items": [{"nama": "PVC Board 12 mm", "qty": 2, "harga": 225000}]},
+    reason="Toko minta penawaran", token="TOKEN")
 ```
 
 `propose_automated_action` untuk `tutup_deviasi` tetap memeriksa tier dokumen,
-status deviasi, dan pemilik/admin sebelum menulis antrean. Aksi tidak pernah
-dieksekusi oleh tool ini; admin lain harus menyetujuinya lewat
+status deviasi, dan pemilik/admin sebelum menulis antrean. Tiga tipe outbound
+(`buat_penawaran`, `jadwalkan_kunjungan`, `kirim_webhook`) menerima `payload`
+dan divalidasi dengan aturan yang sama seperti API. Aksi tidak pernah dieksekusi
+oleh tool ini; admin lain harus menyetujuinya lewat
 `POST /actions/{id}/approve` (pemohon tidak boleh menyetujui aksinya sendiri).
 
 Batas jujur: transport masih stdio lokal, belum ada OAuth atau rate limit per
 agen. Token terlihat oleh klien MCP dan model, jadi gunakan akun demo/terbatas,
 bukan token admin produksi. Uji: `python -m pytest tests\test_mcp_server.py -q`
-(17 tes, tanpa database/Qdrant/model nyata).
+(20 tes, tanpa database/Qdrant/model nyata).
+
+---
+
+## Outbound: penawaran, jadwal, webhook
+
+Tiga aksi mengubah persetujuan menjadi artefak nyata. Semuanya tetap `pending`
+sampai admin **lain** menyetujui; tidak ada auto-send.
+
+| Aksi | Artefak | Bukti |
+|---|---|---|
+| `buat_penawaran` | PDF lokal `storage/outbound/penawaran-<id>.pdf`, nomor `QUO-YYYYMMDD-000123` | `GET /actions/{id}/penawaran`, kolom `sha256` |
+| `jadwalkan_kunjungan` | slot unik `appointment.mulai` + `.ics` RFC 5545 | `GET /actions/{id}/jadwal` |
+| `kirim_webhook` | POST JSON HMAC-SHA256 dengan idempotency key | `outbound_delivery` (`sent`/`failed`, `attempts`) |
+
+Contoh mengajukan penawaran (staf), lalu menyetujui (admin lain):
+
+```bash
+curl -X POST http://127.0.0.1:8788/actions \
+  -H "Authorization: Bearer $TOKEN_STAF" -H "Content-Type: application/json" \
+  -d '{"action_type":"buat_penawaran","reason":"Permintaan toko","payload":{"pelanggan":{"nama":"Toko Sumber Makmur"},"items":[{"nama":"PVC Board 12 mm","qty":2,"harga":225000}]}}'
+
+curl -X POST http://127.0.0.1:8788/actions/12/approve \
+  -H "Authorization: Bearer $TOKEN_ADMIN" -H "Content-Type: application/json" \
+  -d '{"note":"Harga dan stok sudah dicek"}'
+```
+
+Respons approve memuat `aksi.eksekusi.status` (`executed`, `idempoten`, atau
+`gagal`) dan `aksi.executed_at`. Kegagalan tidak membatalkan approval: alasannya
+disimpan di `execution_note` dan admin bisa mencoba lagi lewat
+`POST /actions/{id}/execute`.
+
+Jaminan:
+
+- PDF/ICS dibuat lokal; tidak ada data yang dikirim ke cloud.
+- PDF hanya memakai font inti dan menyensor karakter di luar Latin-1.
+- Slot kunjungan unik di PostgreSQL; dua approval pada jam yang sama tidak
+  menghasilkan dua booking.
+- Webhook default **mati**: `OUTBOUND_WEBHOOK_ALLOWLIST` kosong = semua ditolak.
+  Hanya `https` (atau `http` loopback), tanpa kredensial/fragment/redirect,
+  host yang resolve ke alamat internal ditolak (anti-SSRF), body maks 64 KiB,
+  timeout 1-30 detik.
+- `OUTBOUND_WEBHOOK_SECRET` minimal 16 karakter. Tanda tangan
+  `sha256=HMAC(secret, "<timestamp>.<body>")` dikirim bersama
+  `X-Onprem-Timestamp` dan `X-Onprem-Idempotency-Key: aksi-<id>`.
+
+Batas jujur: belum ada adapter resmi WhatsApp Cloud API atau Google Calendar;
+webhook adalah jalur integrasi generik. Pengiriman tetap butuh endpoint yang
+menerima dan memverifikasi tanda tangan.
 
 ---
 
@@ -376,8 +432,8 @@ powershell -File scripts\verify.ps1   # pytest + semua eval + smoke API
 | Answerability (held-out) | `python scripts\eval_answerability_heldout.py` | dijawab **3/5**; ditolak **4/5** |
 | Red-team | `python scripts\eval_redteam.py` | 12/12, termasuk drift tier |
 | Paritas Qdrant | `python scripts\eval_qdrant.py` | 12/12; filter dokumen lulus |
-| Unit + integrasi | `python -m pytest tests -q` | 100 passed dengan PostgreSQL (91 unit + 9 integrasi) |
-| API end-to-end | `python scripts\smoke_api.py` | 25/25 (butuh server + DB) |
+| Unit + integrasi | `python -m pytest tests -q` | 122 passed dengan PostgreSQL (106 unit + 16 integrasi) |
+| API end-to-end | `python scripts\smoke_api.py` | 31/31 (butuh server + DB) |
 | Klasifikasi NLP | `python -m onprem_ai train-nlp` | akurasi 72,7% pada data sintetis |
 
 Red-team dan Qdrant memakai `storage/qdrant` secara eksklusif: jalankan saat
@@ -464,8 +520,9 @@ Backup, migrasi, dan checklist rilis: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 5. **Kepatuhan SOP masih rule-based.** Hanya pola yang disepakati yang
    diperiksa; parafrase baru bisa lolos. Aturan tanpa pola dikembalikan sebagai
    `unclear` untuk direview manusia, bukan dianggap patuh.
-6. **Approval baru untuk role `admin`.** Belum ada role approver terpisah, dan
-   aksi di luar `tutup_deviasi` hanya dicatat untuk dieksekusi worker lain.
+6. **Approval baru untuk role `admin`.** Belum ada role approver terpisah.
+   Aksi di luar `tutup_deviasi` dan tiga aksi outbound masih hanya dicatat
+   sebagai antrean `pending`; belum ada eksekutor generik untuk tipe lain.
 7. **Rate limit login berbasis IP** dan disimpan di PostgreSQL. Hitungan
    bertahan setelah restart dan berlaku lintas worker, tetapi pengguna di balik
    NAT yang sama berbagi kuota.

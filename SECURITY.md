@@ -4,8 +4,8 @@
 
 | Versi | Didukung |
 |---|---|
-| 0.9.x | Ya |
-| < 0.9 | Tidak |
+| 0.10.x | Ya |
+| < 0.10 | Tidak |
 
 ## Melaporkan kerentanan
 
@@ -34,6 +34,10 @@ dokumen yang tidak boleh keluar dari mesin.
 | Rahasia sistem | Prompt injection meminta `.env`/API key | Penjaga pola pada input, sensor ulang pada output, audit penolakan |
 | Jejak aktivitas | Penyangkalan akses | `audit_event` mencatat hasil dan alasan setiap permintaan `/ask` |
 | Token di klien MCP | Token terlihat oleh model/klien MCP | Token diverifikasi ulang ke tabel `session`; tier dari token; tool aksi hanya membuat `pending`, tidak mengeksekusi |
+| Webhook keluar (SSRF) | URL diarahkan ke metadata cloud/alamat internal | Origin wajib di `OUTBOUND_WEBHOOK_ALLOWLIST`; host yang resolve ke privat/loopback/link-local/reserved ditolak; redirect ditolak; default mati |
+| Webhook dipalsukan/diulang | Penerima menerima request palsu atau ganda | HMAC-SHA256 atas `<timestamp>.<body>`, header `X-Onprem-Signature`; idempotency key `aksi-<id>` unik |
+| Artefak penawaran | PDF berisi data pelanggan terbaca pihak lain | Disimpan di `OUTBOUND_DIR` (default `storage/outbound`), unduhan hanya admin/pemohon; atur ACL direktori |
+| Eksekusi ganda | Klik setujui/retry menggandakan PDF, booking, atau webhook | `UNIQUE action_id` di ketiga tabel; `slot` unik; executor idempoten |
 
 Di luar cakupan (belum ada):
 
@@ -53,3 +57,10 @@ Di luar cakupan (belum ada):
 4. Batasi akses file `.env` (ACL OS) dan jangan commit.
 5. Backup `pg_dump` terjadwal; uji restore, bukan hanya membuat dump.
 6. Periksa `/audit` berkala untuk pola penolakan yang tidak wajar.
+7. Isi `OUTBOUND_WEBHOOK_ALLOWLIST` seperlunya dan simpan
+   `OUTBOUND_WEBHOOK_SECRET` (minimal 16 karakter) hanya di environment/server,
+   bukan di repo. Kosongkan allowlist untuk mematikan webhook.
+8. Batasi ACL `storage/outbound/` karena PDF/ICS memuat nama dan kontak
+   pelanggan. Backup direktori ini bersama database bila artefak ingin disimpan.
+9. Verifikasi tanda tangan webhook di sisi penerima dan tolak timestamp yang
+   terlalu lama; pengiriman ulang memakai idempotency key yang sama.

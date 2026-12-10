@@ -63,6 +63,18 @@ def panggil(method, path, body=None, token=None, timeout=60):
             return e.code, {"raw": teks}
 
 
+def ambil_mentah(path, token=None, timeout=60):
+    """GET biner (mis. PDF). Kembalikan (status, bytes)."""
+    req = urllib.request.Request(BASE + path, method="GET")
+    if token:
+        req.add_header("authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
 def tunggu_siap(batas=45):
     mulai = time.time()
     while time.time() - mulai < batas:
@@ -243,6 +255,81 @@ def main():
         token=token.get("publik"),
     )
     cek("/classify", status == 200 and "label" in klas, f"label={klas.get('label')}")
+
+    # --- Outbound: ajukan -> setujui -> PDF nyata --------------------------
+    status, ajuan = panggil(
+        "POST",
+        "/actions",
+        {
+            "action_type": "buat_penawaran",
+            "reason": "Smoke test penawaran PVC Board.",
+            "payload": {
+                "pelanggan": {"nama": "Toko Sumber Makmur", "kontak": "0812"},
+                "items": [
+                    {
+                        "nama": "PVC Board 12 mm",
+                        "qty": 2,
+                        "satuan": "lembar",
+                        "harga": 225000,
+                    }
+                ],
+                "diskon": 50000,
+            },
+        },
+        token=token.get("staf"),
+    )
+    aksi_id = (ajuan.get("aksi") or {}).get("id")
+    cek(
+        "staf mengajukan aksi penawaran (pending)",
+        status == 200 and (ajuan.get("aksi") or {}).get("status") == "pending",
+        f"HTTP {status} id={aksi_id}",
+    )
+
+    status, setuju = panggil(
+        "POST",
+        f"/actions/{aksi_id}/approve",
+        {"note": "Data pelanggan sudah dicek."},
+        token=token.get("admin"),
+    )
+    aksi_setuju = setuju.get("aksi") or {}
+    eksekusi = aksi_setuju.get("eksekusi") or {}
+    cek(
+        "admin lain menyetujui dan PDF dieksekusi",
+        status == 200
+        and eksekusi.get("status") == "executed"
+        and aksi_setuju.get("executed_at"),
+        f"HTTP {status} eksekusi={eksekusi.get('status')}",
+    )
+
+    status, detail = panggil("GET", f"/actions/{aksi_id}", token=token.get("staf"))
+    artefak = ((detail.get("artefak") or {}).get("penawaran")) or {}
+    cek(
+        "detail aksi memuat artefak penawaran",
+        status == 200 and len(artefak.get("sha256", "")) == 64,
+        f"HTTP {status} nomor={artefak.get('nomor')}",
+    )
+
+    status, pdf = ambil_mentah(f"/actions/{aksi_id}/penawaran", token=token.get("staf"))
+    cek(
+        "unduh PDF penawaran",
+        status == 200 and pdf.startswith(b"%PDF") and len(pdf) > 1000,
+        f"HTTP {status} bytes={len(pdf)}",
+    )
+
+    status, _ = panggil("GET", f"/actions/{aksi_id}", token=token.get("publik"))
+    cek("publik tidak boleh melihat aksi orang lain", status == 403, f"HTTP {status}")
+
+    status, _ = panggil(
+        "POST",
+        "/actions",
+        {
+            "action_type": "buat_penawaran",
+            "reason": "Payload salah harus ditolak.",
+            "payload": {"items": []},
+        },
+        token=token.get("staf"),
+    )
+    cek("payload penawaran kosong ditolak", status == 400, f"HTTP {status}")
 
     # --- Streaming LLM (hanya guard; inferensi butuh Ollama) ----------------
     status, _ = panggil(

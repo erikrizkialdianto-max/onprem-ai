@@ -179,6 +179,67 @@ CREATE TABLE IF NOT EXISTS approval_event (
 CREATE INDEX IF NOT EXISTS idx_approval_event_action
     ON approval_event (action_id);
 
+-- --- Artefak aksi outbound ---------------------------------------------------
+-- Dibuat hanya setelah admin menyetujui. Satu aksi = satu artefak, sehingga
+-- retry idempoten dan tidak menggandakan dokumen/jadwal.
+
+CREATE TABLE IF NOT EXISTS quotation (
+    id               BIGSERIAL PRIMARY KEY,
+    action_id        BIGINT NOT NULL UNIQUE
+                     REFERENCES action_request (id) ON DELETE CASCADE,
+    ts               TIMESTAMPTZ NOT NULL DEFAULT now(),
+    nomor            TEXT NOT NULL UNIQUE,
+    pelanggan_nama   TEXT NOT NULL,
+    pelanggan_kontak TEXT,
+    items            JSONB NOT NULL,
+    subtotal         BIGINT NOT NULL CHECK (subtotal >= 0),
+    diskon           BIGINT NOT NULL DEFAULT 0 CHECK (diskon >= 0),
+    total            BIGINT NOT NULL CHECK (total >= 0),
+    file_path        TEXT NOT NULL,
+    sha256           TEXT NOT NULL,
+    created_by       TEXT
+);
+
+CREATE TABLE IF NOT EXISTS appointment (
+    id               BIGSERIAL PRIMARY KEY,
+    action_id        BIGINT NOT NULL UNIQUE
+                     REFERENCES action_request (id) ON DELETE CASCADE,
+    ts               TIMESTAMPTZ NOT NULL DEFAULT now(),
+    pelanggan_nama   TEXT NOT NULL,
+    pelanggan_kontak TEXT,
+    mulai            TIMESTAMPTZ NOT NULL UNIQUE,
+    selesai          TIMESTAMPTZ NOT NULL,
+    lokasi           TEXT,
+    catatan          TEXT,
+    ics_path         TEXT NOT NULL,
+    sha256           TEXT NOT NULL,
+    created_by       TEXT,
+    CHECK (selesai > mulai)
+);
+
+CREATE INDEX IF NOT EXISTS idx_appointment_mulai ON appointment (mulai);
+
+CREATE TABLE IF NOT EXISTS outbound_delivery (
+    id              BIGSERIAL PRIMARY KEY,
+    action_id       BIGINT NOT NULL UNIQUE
+                    REFERENCES action_request (id) ON DELETE CASCADE,
+    ts              TIMESTAMPTZ NOT NULL DEFAULT now(),
+    event           TEXT NOT NULL,
+    url             TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    status          TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'sent', 'failed')),
+    attempts        INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    response_status INTEGER,
+    response_body   TEXT,
+    error           TEXT,
+    signature       TEXT,
+    sent_at         TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_outbound_delivery_status
+    ON outbound_delivery (status);
+
 -- --- Pembatasan percobaan login ---------------------------------------------
 -- Disimpan di database, bukan di memori proses: hitungan bertahan setelah
 -- restart dan berlaku lintas worker. Hanya kegagalan yang dicatat; login

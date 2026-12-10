@@ -45,6 +45,7 @@ QDRANT_DIR = STORAGE_DIR / "qdrant"
 MODEL_NLP_PATH = STORAGE_DIR / "models" / "model_nlp.joblib"
 MODEL_RERANK_PATH = STORAGE_DIR / "reranker.joblib"
 AUDIT_FALLBACK = STORAGE_DIR / "audit.jsonl"
+OUTBOUND_DIR = _path("OUTBOUND_DIR", STORAGE_DIR / "outbound")
 PERTANYAAN_LATIH = DATA_DIR / "pertanyaan_latih.json"
 COMPLIANCE_RULES_PATH = _path(
     "COMPLIANCE_RULES_PATH", DATA_DIR / "compliance" / "rules.json"
@@ -74,3 +75,14 @@ MIN_PASSWORD_LENGTH = int(os.environ.get("MIN_PASSWORD_LENGTH", "10"))
 
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 RAG_MODEL = os.environ.get("RAG_MODEL", "qwen2.5:1.5b")
+
+# --- Outbound (default mati) ------------------------------------------------
+# Webhook hanya boleh ke origin di allowlist. Kosong = semua ditolak.
+OUTBOUND_WEBHOOK_ALLOWLIST = os.environ.get("OUTBOUND_WEBHOOK_ALLOWLIST", "").strip()
+OUTBOUND_WEBHOOK_SECRET = os.environ.get("OUTBOUND_WEBHOOK_SECRET", "").strip()
+OUTBOUND_TIMEOUT_SECONDS = float(os.environ.get("OUTBOUND_TIMEOUT_SECONDS", "5"))
+
+# Identitas toko pada PDF penawaran. Bukan rahasia, aman diubah.
+COMPANY_NAME = os.environ.get("COMPANY_NAME", "Toko Bahan Bangunan")
+COMPANY_ADDRESS = os.environ.get("COMPANY_ADDRESS", "")
+COMPANY_PHONE = os.environ.get("COMPANY_PHONE", "")

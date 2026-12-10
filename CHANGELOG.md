@@ -3,6 +3,57 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan
 [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.10.0] - 2026-12-10
+
+### Ditambahkan
+
+- Tiga aksi outbound yang baru dieksekusi **setelah** admin lain menyetujui:
+  - `buat_penawaran`: PDF penawaran lokal (`fpdf2`, font inti) dengan nomor
+    `QUO-YYYYMMDD-<id>`, rincian item, subtotal, diskon, total, dan SHA-256.
+  - `jadwalkan_kunjungan`: slot unik di PostgreSQL + berkas kalender `.ics`
+    RFC 5545 (escaping dan line folding).
+  - `kirim_webhook`: POST JSON bertanda tangan HMAC-SHA256, idempotency key
+    per aksi, allowlist origin, penolakan redirect, dan anti-SSRF.
+- Tabel `quotation`, `appointment`, dan `outbound_delivery`. Satu aksi = satu
+  artefak (`UNIQUE action_id`), sehingga retry tidak menggandakan hasil.
+- Executor di `outbound/executor.py` berjalan di luar transaksi approval: file
+  dan jaringan tidak mengunci baris `action_request`. Kegagalan dicatat di
+  `execution_note`, approval tetap sah.
+- Validasi payload saat `POST /actions` untuk tiga tipe outbound (gagal = 400,
+  tidak masuk antrean).
+- Endpoint `GET /actions/{id}`, `POST /actions/{id}/execute` (retry admin),
+  `GET /actions/{id}/penawaran`, dan `GET /actions/{id}/jadwal`.
+- Konfigurasi `OUTBOUND_DIR`, `OUTBOUND_WEBHOOK_ALLOWLIST`,
+  `OUTBOUND_WEBHOOK_SECRET`, `OUTBOUND_TIMEOUT_SECONDS`, `COMPANY_NAME`,
+  `COMPANY_ADDRESS`, `COMPANY_PHONE` di `.env.example`.
+- `tests/test_outbound.py` (19 tes unit, termasuk server HTTP loopback nyata)
+  dan `tests/test_outbound_integration.py` (3 tes PostgreSQL: PDF idempoten,
+  slot bentrok, webhook tersimpan `sent`).
+- Smoke API menambah 6 pemeriksaan: ajukan -> setujui -> eksekusi -> unduh PDF,
+  detail artefak, akses publik ditolak, dan payload kosong ditolak.
+
+### Keamanan
+
+- Webhook default mati: allowlist kosong berarti semua URL ditolak.
+- Hanya `https` (atau `http` untuk loopback), tanpa kredensial/fragment,
+  redirect ditolak, host yang resolve ke alamat privat/loopback ditolak,
+  body maksimum 64 KiB, timeout 1-30 detik.
+- Secret minimal 16 karakter. Tanda tangan mengikat timestamp dan body.
+- PDF/ICS dibuat lokal; tidak ada data yang dikirim ke pihak ketiga.
+
+### Batas yang dicatat
+
+- Belum ada adapter resmi WhatsApp Cloud API atau Google Calendar; webhook
+  adalah jalur generik yang harus diverifikasi penerimanya.
+- Belum ada penjadwalan ulang otomatis atau kalender dua arah.
+- Tipe aksi lain tetap hanya dicatat `pending`; belum ada eksekutor generik.
+
+### Hasil terukur (lokal, 2026-12-10)
+
+- `python -m pytest tests -q`: **122 lulus** (110 unit + 12 integrasi).
+- `python scripts/smoke_api.py`: **31/31** terhadap API nyata + PostgreSQL.
+- Total baru: 19 tes unit outbound dan 3 tes integrasi outbound.
+
 ## [0.9.0] - 2026-12-10
 
 ### Ditambahkan
@@ -16,7 +67,9 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan
 - `propose_automated_action` hanya membuat `action_request` berstatus
   `pending`. Tidak ada eksekusi otomatis; persetujuan tetap oleh admin lain.
 - Dependensi `mcp>=2.0,<3` dan console script `onprem-ai-mcp`.
-- `tests/test_mcp_server.py`: 17 tes tanpa database/Qdrant/model nyata
+- `propose_automated_action` juga menerima `payload` untuk tiga aksi outbound
+  dan memvalidasinya sebelum menulis antrean; tool tetap tidak mengeksekusi.
+- `tests/test_mcp_server.py`: 20 tes tanpa database/Qdrant/model nyata
   (token, tier, payload aksi, batas input, kegagalan infrastruktur).
 - Bagian **MCP (agent tooling)** di README dengan contoh konfigurasi Claude
   Desktop dan OpenCode.

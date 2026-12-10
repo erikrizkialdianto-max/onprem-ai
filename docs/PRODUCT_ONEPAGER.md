@@ -97,11 +97,12 @@ dicampur ke korpus contoh agar hasil evaluasi tetap dapat dibandingkan.
 | Generalisasi answerability | `python scripts/eval_answerability_heldout.py` | 3/5 dijawab; 4/5 ditolak (dilaporkan apa adanya) |
 | Red-team | `python scripts/eval_redteam.py` | 12/12, termasuk drift tier |
 | Paritas Qdrant | `python scripts/eval_qdrant.py` | 12/12 |
-| Unit + integrasi | `python -m pytest tests -q` | 100 lulus dengan PostgreSQL |
-| API end-to-end | `python scripts/smoke_api.py` | 25/25 |
+| Unit + integrasi | `python -m pytest tests -q` | 122 lulus dengan PostgreSQL |
+| API end-to-end | `python scripts/smoke_api.py` | 31/31 |
 | Kepatuhan & approval | `python -m pytest tests/test_compliance.py tests/test_approval.py -q` | semua lulus |
 | Streaming LLM | `python -m pytest tests/test_streaming.py -q` | 5 lulus (tanpa Ollama) |
-| MCP server | `python -m pytest tests/test_mcp_server.py -q` | 17 lulus; handshake stdio diuji manual |
+| MCP server | `python -m pytest tests/test_mcp_server.py -q` | 20 lulus; handshake stdio diuji manual |
+| Outbound (PDF/ICS/webhook) | `python -m pytest tests/test_outbound.py tests/test_outbound_integration.py -q` | 22 lulus; PDF nyata, slot bentrok ditolak |
 | CI | push ke `main` | dijalankan otomatis; Docker menjalankan red-team drift tier |
 
 Prinsip: setiap angka punya perintah yang bisa dijalankan ulang, dan hasil
@@ -128,14 +129,15 @@ Belum terukur, menunggu pilot:
 
 ## 7. Roadmap produk
 
-- **Sekarang (0.9.0)**: RAG bersitasi, ACL tier dengan veto akhir PostgreSQL,
+- **Sekarang (0.10.0)**: RAG bersitasi, ACL tier dengan veto akhir PostgreSQL,
   sinkronisasi tier tanpa re-ingest (`PATCH /documents/{id}/tier`), audit,
   kepatuhan SOP, deviasi, persetujuan manusia, inbox, rate limit login
-  persisten, streaming LLM opsional (`/ask/stream`), demo alur kepatuhan, dan
-  MCP server stdio untuk agen lokal (cari SOP, klasifikasi, ajukan aksi
-  `pending` tanpa eksekusi).
-- **Berikutnya**: pengukuran groundedness dengan model, rate limit per akun,
-  role approver terpisah, retensi audit otomatis, OAuth/rate limit per agen MCP.
+  persisten, streaming LLM opsional (`/ask/stream`), demo alur kepatuhan,
+  MCP server stdio untuk agen lokal, dan tiga aksi outbound setelah approval:
+  penawaran PDF, booking kunjungan + `.ics`, webhook bertanda tangan HMAC.
+- **Berikutnya**: alur lead masuk -> klasifikasi -> draft balasan -> penawaran
+  (0.11.0), pengukuran groundedness dengan model, rate limit per akun, role
+  approver terpisah, retensi audit otomatis, OAuth/rate limit per agen MCP.
 - **Menengah**: integrasi sumber data operasional (CSV/API), laporan audit
   bulanan, deployment multi-tenant.
 - **Keputusan yang menunggu data**: apakah generator LLM lokal layak

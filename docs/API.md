@@ -26,7 +26,7 @@ Publik.
 {
   "ok": true,
   "layanan": "onprem-ai",
-  "versi": "0.9.0",
+  "versi": "0.10.0",
   "db": true,
   "qdrant": "lokal",
   "qdrant_siap": true,
@@ -278,3 +278,97 @@ Hanya role `admin`. Parameter `batas` 1–200 (default 20).
   ]
 }
 ```
+
+---
+
+## Aksi dan persetujuan
+
+Semua endpoint aksi butuh Bearer token. Aksi dibuat berstatus `pending`; hanya
+admin **lain** (bukan pemohon) yang boleh menyetujui atau menolak.
+
+### POST /actions
+
+```json
+{
+  "action_type": "buat_penawaran",
+  "reason": "Toko minta penawaran PVC Board",
+  "payload": {
+    "pelanggan": {"nama": "Toko Sumber Makmur", "kontak": "0812"},
+    "items": [{"nama": "PVC Board 12 mm", "qty": 2, "harga": 225000}],
+    "diskon": 50000
+  }
+}
+```
+
+Tipe yang divalidasi saat diajukan: `buat_penawaran`,
+`jadwalkan_kunjungan`, `kirim_webhook`. Payload salah = **400** (tidak masuk
+antrean). Tipe lain tetap diterima sebagai catatan `pending`.
+
+`jadwalkan_kunjungan` menerima `mulai` ISO-8601 dengan zona waktu, `durasi_menit`
+15-480, `lokasi`, `catatan`. `kirim_webhook` menerima `url`, `event`, dan
+`data`; URL wajib ada di `OUTBOUND_WEBHOOK_ALLOWLIST` dan secret minimal 16
+karakter, jika tidak = **400**.
+
+### GET /actions
+
+Query `status` (`pending`/`approved`/`rejected`). Non-admin hanya melihat aksi
+yang ia ajukan.
+
+### GET /actions/{id}
+
+Mengembalikan aksi + `artefak` (`penawaran`, `jadwal`, `webhook`). Admin atau
+pemohon saja.
+
+### POST /actions/{id}/approve
+
+Body `{"note": "..."}`. Hanya admin lain. Untuk aksi outbound, respons memuat
+`aksi.eksekusi`:
+
+```json
+{
+  "ok": true,
+  "aksi": {
+    "id": 12,
+    "status": "approved",
+    "executed_at": "2026-12-10T03:12:44+00:00",
+    "execution_note": "penawaran QUO-20261210-000012 dibuat (ab12cd34ef56)",
+    "eksekusi": {
+      "status": "executed",
+      "action_type": "buat_penawaran",
+      "artefak": {
+        "jenis": "penawaran",
+        "nomor": "QUO-20261210-000012",
+        "path": ".../storage/outbound/penawaran-12.pdf",
+        "sha256": "...",
+        "total": 400000
+      }
+    }
+  }
+}
+```
+
+`eksekusi.status` bisa `executed`, `idempoten`, atau `gagal`. Kegagalan tidak
+membatalkan approval; alasannya disimpan di `execution_note`.
+
+### POST /actions/{id}/reject
+
+Body `{"note": "..."}`. Hanya admin lain.
+
+### POST /actions/{id}/execute
+
+Admin. Retry manual untuk aksi outbound berstatus `approved` yang belum
+`executed_at`. Idempoten: artefak yang sudah ada tidak dibuat ulang.
+
+### GET /actions/{id}/penawaran
+
+Unduh PDF penawaran (`application/pdf`). **404** bila belum dibuat, **410** bila
+berkas hilang dari disk.
+
+### GET /actions/{id}/jadwal
+
+Unduh berkas `.ics` (`text/calendar`).
+
+### GET /notifications
+
+Inbox polling: deviasi terbuka, aksi milik sendiri, dan (untuk admin) aksi yang
+menunggu persetujuan.
