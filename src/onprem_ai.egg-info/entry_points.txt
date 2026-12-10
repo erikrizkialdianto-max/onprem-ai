@@ -1,0 +1,2 @@
+[console_scripts]
+onprem-ai = onprem_ai.__main__:main
