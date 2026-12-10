@@ -36,14 +36,19 @@ TERBATAS = {
 
 
 @pytest.fixture(autouse=True)
-def _pulihkan_tier():
+def _pulihkan_tier(monkeypatch):
     from onprem_ai import mcp_server
+    from onprem_ai.ratelimit import TokenBucket
 
+    # Tes tidak boleh menyentuh tabel rate_limit_bucket: pakai bucket memori.
+    monkeypatch.setattr(
+        mcp_server,
+        "_pembatas",
+        TokenBucket(settings.MCP_RATE_PER_MINUTE, settings.MCP_RATE_BURST),
+    )
     asli = acl.tier_map()
-    mcp_server._pembatas.reset()
     yield
     acl.set_tier_map(asli)
-    mcp_server._pembatas.reset()
 
 
 @pytest.fixture

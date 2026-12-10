@@ -99,11 +99,12 @@ dicampur ke korpus contoh agar hasil evaluasi tetap dapat dibandingkan.
 | Paritas Qdrant | `python scripts/eval_qdrant.py` | 12/12 |
 | Rekonsiliasi tier | `python scripts/reconcile_tier.py` | drift tier + hash index; `--fix` menyinkronkan |
 | Klasifikasi NLP | `python scripts/eval_classification.py` | 84,4% akurasi; F1-macro 0,843 (5×5 CV) |
-| Unit + integrasi | `python -m pytest tests -q` | 136 lulus dengan PostgreSQL |
+| Unit + integrasi | `python -m pytest tests -q` | 143 lulus dengan PostgreSQL |
 | API end-to-end | `python scripts/smoke_api.py` | 31/31 |
 | Kepatuhan & approval | `python -m pytest tests/test_compliance.py tests/test_approval.py -q` | semua lulus |
 | Streaming LLM | `python -m pytest tests/test_streaming.py -q` | 5 lulus (tanpa Ollama) |
-| MCP server | `python -m pytest tests/test_mcp_server.py tests/test_ratelimit.py -q` | 27 lulus; handshake stdio diuji manual |
+| MCP server | `python -m pytest tests/test_mcp_server.py tests/test_ratelimit.py -q` | 30 lulus; handshake stdio diuji manual |
+| Rate limit lintas worker | `python -m pytest tests/test_ratelimit.py -q` | token bucket PostgreSQL diuji dengan DB tiruan |
 | Outbound (PDF/ICS/webhook) | `python -m pytest tests/test_outbound.py tests/test_outbound_integration.py -q` | 22 lulus; PDF nyata, slot bentrok ditolak |
 | CI | push ke `main` | dijalankan otomatis; Docker menjalankan red-team drift tier |
 

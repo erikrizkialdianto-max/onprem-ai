@@ -295,9 +295,10 @@ python -m onprem_ai mcp --transport streamable-http --host 127.0.0.1 --port 8799
 Server memakai `DATABASE_URL` dan Qdrant yang sama dengan API. Setiap tool
 menerima `token` sesi; dapatkan lewat `POST /auth/login`. Tier tetap ditentukan
 dari token, bukan dari argumen tool. Batas laju diatur lewat
-`MCP_RATE_PER_MINUTE` dan `MCP_RATE_BURST`; penghitungnya per proses (bukan
-lintas worker), jadi untuk deployment multi-worker gunakan pembatas berbasis
-Redis/PostgreSQL.
+`MCP_RATE_PER_MINUTE` dan `MCP_RATE_BURST`. Saldo token disimpan di tabel
+PostgreSQL `rate_limit_bucket`, sehingga kuota berlaku **lintas worker** dan
+bertahan setelah restart (satu round-trip DB per permintaan). Untuk throughput
+sangat tinggi, Redis tetap pilihan yang lebih murah.
 
 Dengan Qdrant lokal (tanpa `QDRANT_URL`), direktori `storage/qdrant` hanya bisa
 dibuka satu proses. Hentikan API sebelum menjalankan MCP, atau arahkan
@@ -360,11 +361,11 @@ oleh tool ini; admin lain harus menyetujuinya lewat
 `POST /actions/{id}/approve` (pemohon tidak boleh menyetujui aksinya sendiri).
 
 Batas jujur: belum ada OAuth; autentikasi tetap token sesi. Rate limit per token
-(token bucket) sudah ada dan berlaku untuk stdio maupun HTTP, tetapi state-nya
-per proses. Token terlihat oleh klien MCP dan model, jadi gunakan akun
-demo/terbatas, bukan token admin produksi. Uji:
+(token bucket) berlaku untuk stdio maupun HTTP dan disimpan di PostgreSQL,
+sehingga konsisten lintas worker. Token terlihat oleh klien MCP dan model, jadi
+gunakan akun demo/terbatas, bukan token admin produksi. Uji:
 `python -m pytest tests\test_mcp_server.py tests\test_ratelimit.py -q`
-(27 tes, tanpa database/Qdrant/model nyata).
+(30 tes, tanpa database/Qdrant/model nyata).
 
 ---
 
@@ -450,7 +451,7 @@ powershell -File scripts\verify.ps1   # pytest + semua eval + smoke API
 | Red-team | `python scripts\eval_redteam.py` | 12/12, termasuk drift tier |
 | Paritas Qdrant | `python scripts\eval_qdrant.py` | 12/12; filter dokumen lulus |
 | Rekonsiliasi tier | `python scripts\reconcile_tier.py` | drift tier + hash index; `--fix` menyinkronkan |
-| Unit + integrasi | `python -m pytest tests -q` | 136 passed dengan PostgreSQL |
+| Unit + integrasi | `python -m pytest tests -q` | 143 passed dengan PostgreSQL |
 | API end-to-end | `python scripts\smoke_api.py` | 31/31 (butuh server + DB) |
 | Klasifikasi NLP | `python scripts\eval_classification.py` | akurasi **84,4%**, F1-macro **0,843** (205 baris, repeated 5×5 CV) |
 

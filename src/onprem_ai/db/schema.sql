@@ -266,3 +266,17 @@ CREATE TABLE IF NOT EXISTS login_failure (
 
 CREATE INDEX IF NOT EXISTS idx_login_failure_ip_ts
     ON login_failure (ip, ts);
+
+-- --- Token bucket lintas worker (MCP / agen) --------------------------------
+-- Disimpan di PostgreSQL supaya kuota berlaku lintas proses dan bertahan
+-- setelah restart. `token` adalah saldo pecahan; `diperbarui` dipakai untuk
+-- mengisi ulang berdasarkan waktu. Kunci berupa hash token, bukan token asli.
+
+CREATE TABLE IF NOT EXISTS rate_limit_bucket (
+    kunci      TEXT PRIMARY KEY,
+    token      DOUBLE PRECISION NOT NULL,
+    diperbarui TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_rate_limit_bucket_diperbarui
+    ON rate_limit_bucket (diperbarui);

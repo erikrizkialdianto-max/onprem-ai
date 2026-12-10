@@ -21,8 +21,8 @@ bukan dari argumen tool.
 
 Batas jujur:
 - Transport: stdio (default), SSE, atau streamable-http. Belum ada OAuth;
-  autentikasi tetap token sesi. Rate limit token bucket per token sudah ada,
-  tetapi state-nya per proses (bukan lintas worker).
+  autentikasi tetap token sesi. Rate limit token bucket per token disimpan di
+  PostgreSQL, jadi berlaku lintas worker dan bertahan setelah restart.
 - Token terlihat oleh klien MCP dan model. Pakai akun demo/terbatas, jangan
   token admin produksi.
 - ``propose_automated_action`` tidak menjalankan aksi apa pun; executor tetap
@@ -71,10 +71,24 @@ mcp = MCPServer(
 )
 
 
-_pembatas = ratelimit.TokenBucket(
-    rate_per_menit=settings.MCP_RATE_PER_MINUTE,
-    burst=settings.MCP_RATE_BURST,
-)
+def buat_pembatas():
+    """Pembatas lintas worker bila PostgreSQL tersedia, selain itu in-memory.
+
+    MCP mewajibkan DATABASE_URL, jadi jalur produksi selalu memakai tabel
+    `rate_limit_bucket`; kelas in-memory dipakai untuk tes tanpa database.
+    """
+    kelas = (
+        ratelimit.PostgresTokenBucket
+        if settings.DATABASE_URL
+        else ratelimit.TokenBucket
+    )
+    return kelas(
+        rate_per_menit=settings.MCP_RATE_PER_MINUTE,
+        burst=settings.MCP_RATE_BURST,
+    )
+
+
+_pembatas = buat_pembatas()
 
 
 def _kunci_laju(token: str) -> str:
@@ -92,7 +106,10 @@ def _pengguna(token: str) -> dict:
 
     # Batasi sebelum lookup database: token palsu pun tidak bisa dipakai
     # untuk brute force tanpa terkena kuota.
-    diizinkan, tunggu = _pembatas.izinkan(_kunci_laju(token))
+    try:
+        diizinkan, tunggu = _pembatas.izinkan(_kunci_laju(token))
+    except Exception as exc:  # noqa: BLE001 - fail-closed, jangan fail-open
+        raise Gagal(f"Pembatas laju tidak tersedia: {exc}") from exc
     if not diizinkan:
         raise Gagal(f"Terlalu banyak permintaan. Coba lagi dalam {tunggu:.0f} detik.")
 

@@ -83,3 +83,112 @@ class TokenBucket:
             self._isi.clear()
             self._waktu.clear()
             self._terakhir_pembersihan = 0.0
+
+
+@dataclass
+class PostgresTokenBucket:
+    """Token bucket lintas worker, disimpan di PostgreSQL.
+
+    Setiap `izinkan()` memakai satu transaksi singkat: pastikan baris ada,
+    kunci baris (`FOR UPDATE`), isi ulang berdasarkan waktu DB, lalu potong
+    satu token. Karena waktu memakai `now()` PostgreSQL dan baris dikunci,
+    dua worker tidak bisa memakai token yang sama.
+
+    Biaya: satu round-trip database per permintaan. Untuk MCP/agen lokal ini
+    dapat diterima; bila throughput tinggi, pindahkan ke Redis.
+
+    Batas jujur: `reset()` menghapus seluruh isi tabel dan hanya untuk tes.
+    """
+
+    rate_per_menit: float
+    burst: int
+    _hitung: int = 0
+    _kunci: threading.Lock = field(default_factory=threading.Lock)
+
+    def __post_init__(self):
+        if self.rate_per_menit <= 0:
+            raise ValueError("rate_per_menit harus > 0")
+        if self.burst <= 0:
+            raise ValueError("burst harus > 0")
+
+    def _laju_per_detik(self) -> float:
+        return self.rate_per_menit / 60.0
+
+    def izinkan(self, kunci: str) -> tuple[bool, float]:
+        from onprem_ai.db.connection import koneksi
+
+        laju = self._laju_per_detik()
+        with koneksi() as conn:
+            conn.execute(
+                """
+                INSERT INTO rate_limit_bucket (kunci, token, diperbarui)
+                VALUES (%s, %s, now())
+                ON CONFLICT (kunci) DO NOTHING
+                """,
+                (kunci, float(self.burst)),
+            )
+            baris = conn.execute(
+                """
+                SELECT token,
+                       EXTRACT(EPOCH FROM (now() - diperbarui)) AS detik
+                FROM rate_limit_bucket
+                WHERE kunci = %s
+                FOR UPDATE
+                """,
+                (kunci,),
+            ).fetchone()
+            token = min(
+                float(self.burst),
+                float(baris["token"]) + max(float(baris["detik"]), 0.0) * laju,
+            )
+            if token < 1.0:
+                conn.execute(
+                    """
+                    UPDATE rate_limit_bucket
+                    SET token = %s, diperbarui = now()
+                    WHERE kunci = %s
+                    """,
+                    (token, kunci),
+                )
+                return False, (1.0 - token) / laju
+
+            token -= 1.0
+            conn.execute(
+                """
+                UPDATE rate_limit_bucket
+                SET token = %s, diperbarui = now()
+                WHERE kunci = %s
+                """,
+                (token, kunci),
+            )
+
+        self._mungkin_bersihkan()
+        return True, 0.0
+
+    def _mungkin_bersihkan(self) -> None:
+        """Buang baris yang sudah penuh lagi, kira-kira tiap 500 permintaan."""
+        with self._kunci:
+            self._hitung += 1
+            if self._hitung % 500:
+                return
+        self.bersihkan()
+
+    def bersihkan(self, umur_jam: float = 24.0) -> int:
+        from onprem_ai.db.connection import koneksi
+
+        with koneksi() as conn:
+            hasil = conn.execute(
+                """
+                DELETE FROM rate_limit_bucket
+                WHERE diperbarui < now() - make_interval(hours => %s)
+                """,
+                (int(umur_jam),),
+            )
+            return int(hasil.rowcount or 0)
+
+    def reset(self) -> None:
+        """Hapus semua bucket. HANYA untuk tes, jangan dipanggil di produksi."""
+        from onprem_ai.db.connection import koneksi
+
+        with koneksi() as conn:
+            conn.execute("DELETE FROM rate_limit_bucket")

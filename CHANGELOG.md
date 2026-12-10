@@ -83,7 +83,13 @@ Updated 4 evaluation scripts to use `TANPA_ACL_EVAL`:
   (also via `python -m onprem_ai mcp ...`). Default remains stdio.
 - Per-token bucket (`MCP_RATE_PER_MINUTE`, `MCP_RATE_BURST`) is checked before
   the session lookup, so invalid tokens cannot be brute-forced for free.
-  Limit is per process; README states this honestly.
+- **Cross-worker limiter**: `PostgresTokenBucket` stores fractional token
+  balance in `rate_limit_bucket`. Each check is one short transaction
+  (`INSERT ... ON CONFLICT DO NOTHING` + `SELECT ... FOR UPDATE` + `UPDATE`),
+  using PostgreSQL `now()` so workers cannot double-spend a token. MCP uses
+  this whenever `DATABASE_URL` is set (always, in production); the in-memory
+  bucket remains for tests and DB-less tooling. Stale rows are cleaned up
+  periodically. This closes the "per-process limit" gap from Round 2.
 
 ### Fixed - Repository hygiene
 - Deleted the broken duplicate `src/onprem_ai/api/lead_intake_endpoint.py`
@@ -92,6 +98,20 @@ Updated 4 evaluation scripts to use `TANPA_ACL_EVAL`:
 - Removed tracked `__pycache__/*.pyc` files; `.gitignore` now covers
   `__pycache__/`, `*.pyc`, `.pytest_cache/`, `.ruff_cache/`, build artifacts.
 
+### Fixed - Qdrant tier re-check read the wrong payload key
+- `retrieve_qdrant()` re-checked tiers using `payload["source"]`; the Qdrant
+  payload uses `source_file`. Every document therefore fell back to the
+  fail-closed `restricted` default. A public user whose Qdrant result was
+  entirely restricted ended up with an **empty** `idx`, and
+  `cosine_similarity()` raised `ValueError: Found array with 0 sample(s)` —
+  surfaced as HTTP 500 on `/ask` and a crash in the red-team gate.
+- Fixed to read `source_file`, plus a hard guard when all candidates are
+  filtered out and a skip for stale Qdrant ids missing from `index.joblib`.
+  Scores are now zipped with the filtered points, not the unfiltered list.
+- Regression suite: `tests/test_retrieval_qdrant.py` (public filtered out,
+  restricted allowed, all-filtered returns `[]`, stale id skipped).
+
 ### Test Results
-- **136 passed** (`python -m pytest -q`), ruff check and ruff format clean.
+- **143 passed** (`python -m pytest -q`), ruff check and ruff format clean.
+- Red-team re-run with a clean Qdrant dir: **12/12**.
 - No known failing tests remain.

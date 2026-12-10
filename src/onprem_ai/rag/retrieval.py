@@ -219,17 +219,27 @@ def retrieve_qdrant(pertanyaan, k=4, sumber_diizinkan=None, user_tier=TANPA_ACL_
     if not titik:
         return []
 
-    # Kalau user_tier evaluasi, lewati filter tier Qdrant juga
+    # Kalau user_tier evaluasi, lewati filter tier Qdrant juga.
+    # Pemeriksaan ulang memakai `source_file` (nama kunci payload), bukan
+    # `source`. Kunci yang salah membuat tier dokumen tak dikenal -> default
+    # restricted -> semua kandidat user public tersaring dan idx kosong.
     if user_tier is not TANPA_ACL_EVAL:
-        idx = [
-            peta[p.payload["id"]]
+        boleh = set(acl.tier_terlihat(user_tier))
+        titik = [
+            p
             for p in titik
-            if acl.tier_dokumen(p.payload.get("source", ""))
-            in acl.tier_terlihat(user_tier)
+            if acl.tier_dokumen(p.payload.get("source_file", "")) in boleh
         ]
-    else:
-        idx = [peta[p.payload["id"]] for p in titik]
-    sim_emb = [float(p.score) for p in titik]
+
+    # Buang titik yang tidak ada di index joblib (mis. Qdrant basi) supaya
+    # skor dan idx tetap sejajar.
+    pasangan = [
+        (peta[p.payload["id"]], p) for p in titik if p.payload.get("id") in peta
+    ]
+    if not pasangan:
+        return []
+    idx = [i for i, _ in pasangan]
+    sim_emb = [float(p.score) for _, p in pasangan]
 
     q = d["vectorizer"].transform([pertanyaan])
     sim_tfidf = cosine_similarity(q, d["matrix"][idx])[0]

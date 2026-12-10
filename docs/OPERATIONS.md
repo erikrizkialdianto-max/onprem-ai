@@ -59,8 +59,9 @@ python -m onprem_ai mcp --transport streamable-http --host 127.0.0.1 --port 8799
 ```
 
 Rate limit per token diatur lewat `MCP_RATE_PER_MINUTE` (default 60) dan
-`MCP_RATE_BURST` (default 20). State-nya per proses; jangan expose port HTTP
-MCP ke internet publik.
+`MCP_RATE_BURST` (default 20). Saldo disimpan di tabel PostgreSQL
+`rate_limit_bucket` sehingga berlaku lintas worker; jalankan `db migrate`
+setelah upgrade. Jangan expose port HTTP MCP ke internet publik.
 
 Syaratnya sama dengan API: `DATABASE_URL` hidup dan Qdrant berisi index. Token
 diambil dari `POST /auth/login` dan dikirim sebagai argumen tool; tier tetap
