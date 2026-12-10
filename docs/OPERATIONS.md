@@ -59,7 +59,7 @@ Tanpa langkah 2, dokumen baru **tidak terdaftar** dan otomatis dianggap
 
 ### Mengubah tier tanpa re-ingest
 
-Untuk memindahkan dokumen yang sudah ter-ingest (mis. `public`  `restricted`),
+Untuk memindahkan dokumen yang sudah ter-ingest (mis. `public` → `restricted`),
 tidak perlu membangun ulang embedding:
 
 ```powershell

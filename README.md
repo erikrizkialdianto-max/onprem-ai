@@ -223,7 +223,7 @@ Semua endpoint selain `/health` dan `/auth/login` membutuhkan
 | POST | `/auth/logout` | token | Cabut sesi aktif |
 | GET | `/auth/me` | token | Email, role, tier, expiry |
 | GET | `/documents` | token | Dokumen yang boleh dilihat tier user |
-| PATCH | `/documents/{id}/tier` | admin | `{tier}`  ubah tier di PostgreSQL + payload Qdrant tanpa re-ingest |
+| PATCH | `/documents/{id}/tier` | admin | `{tier}` → ubah tier di PostgreSQL + payload Qdrant tanpa re-ingest |
 | POST | `/ask` | token | `{pertanyaan, k, mode}` → jawaban + sitasi |
 | POST | `/ask/stream` | token | Mode `llm` sebagai SSE: `meta`, `delta`, `selesai` |
 | POST | `/classify` | token | `{teks}` → label + probabilitas |
