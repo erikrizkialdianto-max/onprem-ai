@@ -3,6 +3,13 @@
 This endpoint handles lead classification and action generation.
 """
 
+from fastapi import APIRouter, Body, Depends, HTTPException
+
+from onprem_ai.auth import pengguna_sekarang
+from onprem_ai.nlp import model as nlp
+from onprem_ai.outbound import outbound
+from onprem_ai.db.repository import repository
+
 @app.post("/leads/intake")
 def intake_lead(
     teks: str = Body(...),

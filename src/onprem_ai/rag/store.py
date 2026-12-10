@@ -19,9 +19,9 @@ mustahil, bukan sekadar tidak diharapkan.
 """
 
 import hashlib
-import joblib
 import os
-import tempfile
+
+import joblib
 from qdrant_client import QdrantClient
 from qdrant_client.models import (
     Distance,

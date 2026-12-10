@@ -213,6 +213,9 @@ def retrieve_qdrant(pertanyaan, k=4, sumber_diizinkan=None, user_tier=TANPA_ACL_
 
     batas = max(k * 5, 20)
     titik = qdrant.cari(v, batas, user_tier, sumber_diizinkan)
+    # E.15: peta ID->index chunk untuk akselerasi lookup di retrieve_qdrant
+    peta = {c["id"]: i for i, c in enumerate(d["chunks"])}
+
     if not titik:
         return []
 

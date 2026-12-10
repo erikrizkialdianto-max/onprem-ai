@@ -171,7 +171,7 @@ def _subjek_durasi(pertanyaan: str) -> str | None:
         # Contoh: 'harganya' -> 'harga', 'garansinya' -> 'garansi'
         kata_dasar = kata[:-3]
         # Pastikan kata dasar bukan frasa baku yang jadi "bukan nama"
-        if kata_dasar in {"harga", "durasi", "jumlah", "harga", "stok", "qty"} or len(kata_dasar) <= 5:
+        if kata_dasar in {"harga", "durasi", "jumlah", "stok", "qty"} or len(kata_dasar) <= 5:
             return kata_dasar
         return None  # Terlalu kompleks, biarkan None (cek kualitatif)
     if kata in {"harga", "durasi", "jumlah", "stok", "qty", "produk", "item"}:
