@@ -1,7 +1,7 @@
 # On-Prem AI
 
 **Executive Summary (English):**
-On-Prem AI is a fully self-contained document assistant running entirely on-premise. It answers questions from SOPs, safety policies, product catalogs, and FAQs with citations, tier-based access control, and full audit logging. No data, questions, or credentials are sent to third-party APIs. It uses static 256-dimensional embeddings + TF-IDF (CPU-only) and is designed to replace manual searching through shared drives with a single endpoint, measured answers, and access guarantees independent of user honesty.
+On-Prem AI is a fully self-contained document assistant running entirely on-premise. It answers questions from SOPs, safety policies, product catalogs, and FAQs with citations, tier-based access control (public/restricted/admin), and full audit logging. No data, questions, or credentials are sent to third-party APIs. It uses static 256-dimensional embeddings + TF-IDF (CPU-only, zero-cloud) and is designed to replace manual searching through shared drives with a single endpoint, measured answers, and access guarantees independent of user honesty. Key capabilities: MCP Server stdio for agent tooling (Claude Desktop, OpenCode), lead/message classification into 5 categories (closing/follow_up/harga/kompetitor/tidak_minat), and human-in-the-loop outbound workflows: PDF quotes (.fpdf2), calendar scheduling (.ics RFC 5545), and HMAC-signed webhooks with allowlist + idempotency.
 
 | | |
 |---|---|
@@ -36,10 +36,6 @@ pengguna.
 | Status | Pilot internal; belum ada deployment produksi multi-tenant |
 
 ![Demo nyata dari server lokal: akun publik ditolak, admin dijawab, lalu alur kepatuhan menolak persetujuan sendiri](docs/assets/demo-flow.gif)
-
-*Direkam dari server lokal yang benar-benar berjalan (bukan mock): perbandingan
-ACL, pemeriksaan SOP, pembuatan deviasi, lalu `403` saat pemohon mencoba
-menyetujui aksinya sendiri.*
 
 ---
 
