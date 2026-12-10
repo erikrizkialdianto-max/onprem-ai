@@ -200,10 +200,13 @@ DELETE FROM audit_event WHERE ts < now() - interval '365 days';
 1. `powershell -File scripts\verify.ps1` — semua lulus.
 2. `python scripts\eval_bersih.py` — angka tidak berubah tanpa alasan yang
    dicatat di CHANGELOG.
-3. `python scripts\eval_redteam.py` — 12/12.
-4. Perbarui `CHANGELOG.md` dan versi di `pyproject.toml` + `__init__.py`.
-5. Commit dengan format Conventional Commits, tag `vX.Y.Z`.
-6. Uji restore backup terakhir di database sementara.
+3. `python scripts\eval_rag_large.py --split dev` — gerbang dev hijau. Jalankan
+   `--split heldout` **hanya setelah** penyetelan selesai; jangan menyetel ulang
+   dari hasilnya.
+4. `python scripts\eval_redteam.py` — 12/12.
+5. Perbarui `CHANGELOG.md` dan versi di `pyproject.toml` + `__init__.py`.
+6. Commit dengan format Conventional Commits, tag `vX.Y.Z`.
+7. Uji restore backup terakhir di database sementara.
 
 ## Troubleshooting
 

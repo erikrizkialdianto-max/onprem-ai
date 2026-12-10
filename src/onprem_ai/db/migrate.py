@@ -18,6 +18,18 @@ SEED = {
     "produk.md": ("Katalog Produk", "public", "tim-produk", "internal"),
     "faq_operasional.md": ("FAQ Operasional", "public", "tim-operasi", "internal"),
     "sop_kunjungan.md": ("SOP Kunjungan Toko", "public", "tim-sales", "internal"),
+    "kebijakan_retur.md": (
+        "Kebijakan Retur dan Garansi",
+        "public",
+        "tim-operasi",
+        "internal",
+    ),
+    "harga_distributor.md": (
+        "Daftar Harga Distributor",
+        "restricted",
+        "tim-sales",
+        "rahasia",
+    ),
     "kebijakan_keamanan.md": (
         "Kebijakan Keamanan AI",
         "restricted",

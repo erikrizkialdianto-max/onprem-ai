@@ -41,7 +41,9 @@ STATIC_POLICY = {
     "produk.md": PUBLIC,
     "faq_operasional.md": PUBLIC,
     "sop_kunjungan.md": PUBLIC,
+    "kebijakan_retur.md": PUBLIC,
     "kebijakan_keamanan.md": RESTRICTED,
+    "harga_distributor.md": RESTRICTED,
 }
 
 _tier_map = dict(STATIC_POLICY)
@@ -73,7 +75,14 @@ def tier_dokumen(sumber):
 
 
 def validasi_tier(user_tier):
-    """Tolak tier yang tidak dikenal. Jangan menebak."""
+    """Tolak tier yang tidak dikenal. Jangan menebak.
+
+    `TANPA_ACL_EVAL` hanya untuk skrip evaluasi luring. Nilai ini tidak boleh
+    berasal dari request HTTP; API menurunkan tier dari role akun dan menolak
+    `user_tier` di body.
+    """
+    if user_tier == TANPA_ACL_EVAL:
+        return user_tier
     if user_tier not in TIER_SAH:
         raise ValueError(
             f"user_tier tidak dikenal: {user_tier!r}. Pilihan: {', '.join(TIER_SAH)}"
@@ -83,6 +92,8 @@ def validasi_tier(user_tier):
 
 def tier_terlihat(user_tier):
     """Daftar access_tier yang boleh dilihat oleh user_tier ini."""
+    if user_tier == TANPA_ACL_EVAL:
+        return (PUBLIC, RESTRICTED)
     validasi_tier(user_tier)
     if user_tier == PUBLIC:
         return (PUBLIC,)

@@ -6,20 +6,28 @@ tanpa benar-benar terjawab. Contoh nyata di repo ini:
 
   "Berapa omzet perusahaan tahun lalu?"
 
-Dokumen SOP memuat kata "omzet" (tanpa angka), sehingga skor hybrid cukup
-tinggi dan sistem menjawab dengan kalimat yang tidak menjawab. Reranker tidak
-menolang karena urutan chunk sudah benar; yang salah adalah *kelayakan jawab*.
+SOP memuat kata "omzet" (tanpa angka), sehingga skor hybrid cukup tinggi dan
+sistem menjawab dengan kalimat yang tidak menjawab. Reranker tidak menolong
+karena urutan chunk sudah benar; yang salah adalah *kelayakan jawab*.
 
-Pendekatan: inferensi tipe jawaban yang diminta (uang, persen, durasi, orang),
-lalu periksa apakah konteks terpilih punya bukti bertipe itu (angka rupiah,
-persentase, satuan waktu, nama diri). Jika tidak ada, tolak.
+Pendekatan (dua lapis, tanpa model):
+
+1. TIPE JAWABAN -> uang, persen, durasi, orang. Konteks harus memuat bukti
+   bertipe itu (angka rupiah, persentase, satuan waktu, nama diri).
+
+2. KECOCOKAN ENTITAS -> token penting pertanyaan (nama produk, ukuran,
+   kuantitas, kata domain) harus muncul di konteks. Untuk pertanyaan uang,
+   produk + kuantitas + harga harus berada di SEGMEN yang sama, sehingga
+   harga 4 kg tidak dipinjam untuk menjawab harga 20 kg.
+
+3. FRASA WAJIB -> "harga distributor", "minimal order", "repeat order", dan
+   sejenisnya harus muncul utuh. Ini mencegah jawaban dari dokumen yang
+   kebetulan memuat salah satu katanya saja.
 
 Batas jujur:
-- Berbasis aturan/regex, bukan model. Parafrase baru bisa lolos.
-- Sengaja hanya menegakkan tipe yang bisa diperiksa dengan yakin (uang,
-  persen, durasi, orang). Tipe lain (fakta, prosedur) diserahkan ke ambang
-  skor retrieval.
-- Diukur di `scripts/eval_answerability_*.py`; hasil apa adanya.
+- Berbasis aturan/regex + pencocokan token, bukan model groundedness.
+- Parafrase yang tidak berbagi satu kata pun dengan dokumen bisa ditolak.
+- Diukur di `scripts/eval_rag_large.py`; hasil apa adanya.
 """
 
 from __future__ import annotations
@@ -33,7 +41,7 @@ ORANG = "orang"
 
 _MONEY_NOUN = (
     r"(?:omzet|pendapatan|penghasilan|laba|untung|rugi|harga|biaya|modal|"
-    r"gaji|tagihan|anggaran|nilai\s+kontrak|total\s+belanja)"
+    r"gaji|tagihan|anggaran|nilai\s+kontrak|total\s+belanja|ppn)"
 )
 
 _POLA_UANG = re.compile(
@@ -47,22 +55,31 @@ _POLA_UANG = re.compile(
 _POLA_PERSEN = re.compile(r"\d+(?:[.,]\d+)?\s*(?:%|persen)", re.I)
 _POLA_DURASI = re.compile(
     r"\b\d+\s*(?:detik|menit|jam|hari|minggu|bulan|tahun)\b"
+    r"|\b\d+\s*(?:kali|x)\s*\d+\s*(?:detik|menit|jam|hari|minggu|bulan|tahun)\b"
     r"|\b(?:hari|minggu|bulan|tahun)\s+ke-\d+\b"
     r"|\b(?:satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)\s+"
     r"(?:detik|menit|jam|hari|minggu|bulan|tahun)\b",
     re.I,
 )
 _POLA_DURASI_KUALITATIF = re.compile(r"\b(?:sampai|hingga|selama|sejak)\b", re.I)
-# Gelar boleh huruf kecil ("pak budi"); nama diri setelah gelar tidak ikut
-# diabaikan karena pola ini memang menandai adanya orang.
+_POLA_FREKUENSI = re.compile(
+    r"\b(?:setiap|tiap|harian|mingguan|bulanan|tahunan|sebulan|seminggu|"
+    r"setahun|sehari)\b",
+    re.I,
+)
+
+# Satuan yang bisa muncul di pertanyaan tanpa angka ("per kilogram").
+_POLA_SATUAN = re.compile(
+    r"\b(kg|kilogram|mm|cm|meter|lembar|pcs|karton|roll|unit|buah|batang)\b",
+    re.I,
+)
+
+# Nama diri = dua kata berhuruf kapital. JANGAN pakai re.I: sebelumnya pola
+# case-insensitive membuat frasa biasa seperti "diri dan" dianggap nama.
+_POLA_NAMA = re.compile(r"\b([A-Z][a-z]{2,})\s+([A-Z][a-z]{2,})")
 _POLA_GELAR = re.compile(
     r"\b(?:bapak|ibu|pak|bu|sdr|sdri|mr|mrs|ms)\.?\s+[A-Za-z][a-z]+", re.I
 )
-# Nama diri = dua kata berhuruf kapital. JANGAN pakai re.I: sebelumnya pola
-# case-insensitive membuat frasa biasa seperti "diri dan" dianggap nama,
-# sehingga pertanyaan ORANG hampir selalu lolos.
-_POLA_NAMA = re.compile(r"\b([A-Z][a-z]{2,})\s+([A-Z][a-z]{2,})")
-
 _BUKAN_NAMA = {
     "google sheet",
     "google drive",
@@ -76,14 +93,10 @@ _BUKAN_NAMA = {
     "offline first",
     "order pertama",
     "repeat order",
-    "fase satu",
-    "fase dua",
-    "fase tiga",
-    "faseempat",
-    "fase lima",
-    "fase enam",
+    "harga distributor",
+    "masa garansi",
+    "daftar harga",
 }
-
 _KATA_BUKAN_NAMA = {
     "order",
     "pertama",
@@ -118,7 +131,366 @@ _KATA_BUKAN_NAMA = {
     "satu",
     "dua",
     "tiga",
+    "pelapis",
+    "papan",
+    "plafon",
+    "dinding",
+    "air",
+    "tali",
+    "kayu",
+    "script",
+    "apps",
+    "anti",
+    "bocor",
 }
+
+# Kata umum yang tidak membedakan jawaban. Sengaja konservatif: kata domain
+# (harga, retur, garansi, distributor, ...) TIDAK dimasukkan.
+_STOP = {
+    "apa",
+    "apakah",
+    "berapa",
+    "bagaimana",
+    "kapan",
+    "siapa",
+    "dimana",
+    "mengapa",
+    "kenapa",
+    "adalah",
+    "akan",
+    "atau",
+    "dengan",
+    "dari",
+    "dalam",
+    "pada",
+    "untuk",
+    "yang",
+    "ini",
+    "itu",
+    "juga",
+    "bisa",
+    "dapat",
+    "harus",
+    "saja",
+    "tidak",
+    "agar",
+    "oleh",
+    "secara",
+    "cara",
+    "jika",
+    "bila",
+    "mana",
+    "proses",
+    "perusahaan",
+    "sistem",
+    "dan",
+    "di",
+    "ke",
+    "the",
+    "and",
+    "for",
+    "with",
+    "per",
+    "nya",
+    "ada",
+    "hal",
+    "boleh",
+    "sama",
+    "perlu",
+    "wajib",
+    "terjadi",
+    "dilakukan",
+    "memakai",
+    "pakai",
+    "dipakai",
+    "digunakan",
+    "berdasarkan",
+    "setiap",
+    "saat",
+    "lolos",
+    "biasa",
+    "umum",
+    "khusus",
+    "berbagai",
+    "beberapa",
+    "target",
+    "baru",
+    "maksimal",
+    "minimal",
+    "jumlah",
+    "lama",
+    "sendiri",
+    "tanpa",
+    "durasi",
+}
+
+_SATUAN = {
+    "kg",
+    "kilogram",
+    "mm",
+    "cm",
+    "meter",
+    "m",
+    "lembar",
+    "pcs",
+    "karton",
+    "roll",
+    "unit",
+    "buah",
+    "batang",
+}
+_SATUAN_NORMAL = {"kilogram": "kg", "meter": "m"}
+
+_PRODUK = {"cat", "pvc", "kawat", "paku", "selang"}
+
+# Kata domain yang bobotnya lebih tinggi: salah satu saja hilang sudah
+# mengubah makna pertanyaan.
+_ENTITAS = {
+    "distributor",
+    "pembelian",
+    "pengiriman",
+    "administrator",
+    "harga",
+    "retur",
+    "garansi",
+    "diskon",
+    "kawat",
+    "pvc",
+    "cat",
+    "paku",
+    "selang",
+    "vendor",
+    "toko",
+    "eceran",
+    "tempo",
+}
+
+_ENTITAS_KERAS = _ENTITAS - _PRODUK
+
+_FRASA = (
+    "harga distributor",
+    "harga toko",
+    "harga eceran",
+    "minimal order",
+    "masa garansi",
+    "tempo pembayaran",
+    "diskon volume",
+    "repeat order",
+    "biaya kirim",
+    "produk baru",
+)
+
+_AMBANG_CAKUPAN = 0.6
+# Pertanyaan tanpa tipe jawaban tegas (prosedur, definisi) tidak punya bukti
+# terstruktur untuk diperiksa. Ambangnya lebih longgar, sisanya diserahkan ke
+# skor retrieval; pertanyaan bertipe tetap 0.6.
+_AMBANG_CAKUPAN_UMUM = 0.4
+
+# Sinonim domain yang sengaja sedikit dan diukur, bukan kamus luas.
+_SINONIM = {
+    "mengembalikan": ("pulihkan", "tarik"),
+    "kembalikan": ("pulihkan", "tarik"),
+    "memulihkan": ("pulihkan", "tarik"),
+    "survei": ("kunjungan",),
+    "izin": ("persetujuan", "setuju"),
+}
+
+
+# --- Token & pencocokan ----------------------------------------------------
+
+
+def _token(teks: str) -> list[str]:
+    return [
+        w.lower()
+        for w in re.findall(r"[A-Za-z0-9]+", teks or "")
+        if w.lower() not in _STOP
+    ]
+
+
+def _varian(kata: str) -> set[str]:
+    """Varian morfologis ringan bahasa Indonesia (tanpa stemmer penuh)."""
+    w = kata.lower()
+    hasil = {w}
+    if len(w) > 5 and w.endswith("nya"):
+        hasil.add(w[:-3])
+    for suf in ("kan", "an", "i"):
+        if len(w) > len(suf) + 3 and w.endswith(suf):
+            dasar = w[: -len(suf)]
+            hasil.add(dasar)
+            if suf == "an" and dasar.endswith("y"):
+                hasil.add(dasar[:-1] + "i")
+    dasar_awal = set(hasil)
+    for v in dasar_awal:
+        if v.startswith("meny") and len(v) > 6:
+            hasil.add("s" + v[4:])
+        if v.startswith("menin") and len(v) > 6:
+            hasil.add("tin" + v[5:])
+        for pre in (
+            "meng",
+            "meny",
+            "mem",
+            "men",
+            "me",
+            "di",
+            "ter",
+            "ber",
+            "peng",
+            "pen",
+            "per",
+            "pe",
+            "ke",
+        ):
+            if v.startswith(pre) and len(v) > len(pre) + 2:
+                sisa = v[len(pre) :]
+                hasil.add(sisa)
+                # Pemulihan nasal bahasa Indonesia: "memulihkan" -> "pulihkan",
+                # "menulis" -> "tulis", "mengerjakan" -> "kerjakan". Tanpa ini,
+                # "dipulihkan" di dokumen tidak pernah cocok dengan "memulihkan"
+                # yang ditanyakan user.
+                if sisa[:1] in "aiueo":
+                    if pre == "mem":
+                        hasil.add("p" + sisa)
+                    elif pre == "men":
+                        hasil.add("t" + sisa)
+                    elif pre == "meng":
+                        hasil.add("k" + sisa)
+                if pre == "peng":
+                    hasil.add("k" + sisa)
+                break
+    # Buang varian yang terlalu pendek agar tidak mencocokkan sembarang kata.
+    return {v for v in hasil if len(v) >= 3}
+
+
+def _cocok(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    for x in _varian(a):
+        for y in _varian(b):
+            if x == y:
+                return True
+            if min(len(x), len(y)) >= 4 and (x.startswith(y) or y.startswith(x)):
+                return True
+    return False
+
+
+def _cocok_teks(kata: str, teks_kata: set[str]) -> bool:
+    if any(_cocok(kata, t) for t in teks_kata):
+        return True
+    for sinonim in _SINONIM.get(kata, ()):
+        if any(_cocok(sinonim, t) for t in teks_kata):
+            return True
+    return False
+
+
+def _cakupan(pertanyaan: str, teks: str) -> float:
+    """Fraksi berbobot token pertanyaan yang muncul di teks."""
+    tokens = _token(pertanyaan)
+    if not tokens:
+        return 1.0
+    teks_kata = set(_token(teks))
+    total = 0.0
+    cocok = 0.0
+    for t in tokens:
+        bobot = 2.0 if (t in _ENTITAS or t in _SATUAN or t.isdigit()) else 1.0
+        total += bobot
+        if _cocok_teks(t, teks_kata):
+            cocok += bobot
+    return cocok / total if total else 1.0
+
+
+def _frasa_diminta(pertanyaan: str) -> list[str]:
+    q = " ".join((pertanyaan or "").lower().split())
+    return [f for f in _FRASA if f in q]
+
+
+def _frasa_ada(pertanyaan: str, teks: str) -> bool:
+    """Semua frasa wajib harus muncul (tokennya) di teks."""
+    if not teks:
+        return False
+    teks_kata = set(_token(teks))
+    for frasa in _frasa_diminta(pertanyaan):
+        for kata in frasa.split():
+            if kata in _STOP:
+                continue
+            if not _cocok_teks(kata, teks_kata):
+                return False
+    return True
+
+
+def _kuantitas(teks: str) -> set[tuple[str, str]]:
+    hasil = set()
+    for n, satuan in re.findall(
+        r"\b(\d+)\s*(kg|kilogram|mm|cm|meter|lembar|pcs|karton|roll|unit|buah|batang)\b",
+        (teks or "").lower(),
+    ):
+        hasil.add((n, _SATUAN_NORMAL.get(satuan, satuan)))
+    return hasil
+
+
+def _satuan(teks: str) -> set[str]:
+    return {
+        _SATUAN_NORMAL.get(s.lower(), s.lower())
+        for s in _POLA_SATUAN.findall(teks or "")
+    }
+
+
+def _segmen(teks: str) -> list[str]:
+    """Pecah teks menjadi baris tabel utuh dan kalimat biasa.
+
+    Tabel disimpan sebagai satu unit saat ingest, sehingga beberapa baris
+    tabel bisa tergabung dalam satu baris teks dengan pemisah "| |". Baris
+    tetap dipisahkan di sini agar harga satu produk tidak dipinjam untuk
+    produk lain.
+    """
+    hasil = []
+    for baris in (teks or "").splitlines():
+        baris = baris.strip()
+        if not baris:
+            continue
+        if baris.startswith("|"):
+            potongan = [baris]
+        else:
+            potongan = re.split(r"(?<=[.!?])\s+", baris)
+        for bagian in potongan:
+            bagian = bagian.strip()
+            if not bagian:
+                continue
+            if bagian.startswith("|"):
+                hasil.extend(
+                    s.strip() for s in re.split(r"\|\s+\|", bagian) if s.strip()
+                )
+            else:
+                hasil.append(bagian)
+    return hasil
+
+
+# --- Tipe jawaban ----------------------------------------------------------
+
+
+def jenis_jawaban(pertanyaan: str) -> str | None:
+    """Tipe jawaban yang diminta, atau None bila tidak ditegakkan."""
+    q = " ".join((pertanyaan or "").lower().split())
+    if not q:
+        return None
+    if re.search(r"\bberapa\b.*\b(?:persen|persentase)\b|\bpersentase\b", q):
+        return PERSEN
+    if re.search(r"\bseberapa\s+sering\b", q):
+        return DURASI
+    if re.search(
+        r"\bberapa\s+(?:lama|durasi|detik|menit|jam|hari|minggu|bulan|tahun)\b", q
+    ):
+        return DURASI
+    if re.search(
+        r"\bsiapa\b.*\b(?:nama|pemilik|direktur|pendiri|ceo|pemegang\s+saham|saham)\b",
+        q,
+    ):
+        return ORANG
+    if re.search(r"\bberapa\b.*" + _MONEY_NOUN, q):
+        return UANG
+    return None
+
+
+# --- Bukti per tipe --------------------------------------------------------
 
 
 def _ada_orang(teks: str) -> bool:
@@ -135,117 +507,83 @@ def _ada_orang(teks: str) -> bool:
     return False
 
 
-def jenis_jawaban(pertanyaan: str) -> str | None:
-    """Tipe jawaban yang diminta, atau None bila tidak ditegakkan."""
-    q = " ".join((pertanyaan or "").lower().split())
-    if not q:
-        return None
-    if re.search(r"\bberapa\b.*\b(?:persen|persentase)\b|\bpersentase\b", q):
-        return PERSEN
-    if re.search(
-        r"\bberapa\s+(?:lama|durasi|detik|menit|jam|hari|minggu|bulan|tahun)\b", q
-    ):
-        return DURASI
-    if re.search(
-        r"\bsiapa\b.*\b(?:nama|pemilik|direktur|pendiri|ceo|pemegang\s+saham|saham)\b",
-        q,
-    ):
-        return ORANG
-    if re.search(r"\bberapa\b.*" + _MONEY_NOUN, q):
-        return UANG
-    return None
+def _uang_untuk(pertanyaan: str, teks: str, judul: str = "") -> bool:
+    """Bukti uang harus satu segmen dengan produk + kuantitas yang ditanya."""
+    q_produk = {p for p in _PRODUK if re.search(rf"\b{p}\b", pertanyaan.lower())}
+    q_kuantitas = _kuantitas(pertanyaan)
+    q_satuan = _satuan(pertanyaan)
+
+    for seg in _segmen(teks):
+        if not _POLA_UANG.search(seg):
+            continue
+        if q_kuantitas and not q_kuantitas <= _kuantitas(seg):
+            continue
+        # Satuan tanpa angka ("per kilogram") juga harus cocok dengan baris
+        # tabel. Tanpa ini, harga per karton dipinjam untuk harga per kg.
+        if q_satuan and not q_satuan <= _satuan(seg):
+            continue
+        if q_produk:
+            seg_produk = {p for p in _PRODUK if re.search(rf"\b{p}\b", seg.lower())}
+            # Produk lain di segmen yang sama = salah produk, bukan ambigu.
+            # Bila segmen tidak menyebut produk apa pun, kuantitas + cakupan
+            # yang menentukan (konteks tetap tidak boleh dibantah).
+            if seg_produk and not (q_produk & seg_produk):
+                continue
+        if _cakupan(pertanyaan, f"{judul} {seg}") >= _AMBANG_CAKUPAN:
+            return True
+    return False
 
 
-def _ada_uang(teks: str) -> bool:
-    return bool(_POLA_UANG.search(teks))
-
-
-def _ada_persen(teks: str) -> bool:
-    return bool(_POLA_PERSEN.search(teks))
-
-
-def _subjek_durasi(pertanyaan: str) -> str | None:
-    """Kata benda yang ditanyakan setelah 'berapa lama'.
-
-    'Berapa lama data lokal ...'   -> 'data'
-    'Berapa lama garansi produk?'  -> 'garansi'
-    'Berapa lama prosesnya?'       -> 'proses'
-    """
-    q = " ".join((pertanyaan or "").lower().split())
-    cocok = re.search(r"\bberapa\s+lama\s+([a-z][a-z0-9_-]*)", q)
-    if not cocok:
-        return None
-    kata = cocok.group(1)
-    if kata.endswith("nya") and len(kata) > 4:
-        kata = kata[:-3]
-    return kata or None
-
-
-def _sebut_subjek(kalimat: str, subjek: str) -> bool:
-    return re.search(rf"\b{re.escape(subjek)}", kalimat, re.I) is not None
-
-
-def _ada_durasi(teks: str, pertanyaan: str | None = None) -> bool:
-    """Cek apakah konteks memuat bukti durasi untuk pertanyaan.
-
-    Bukti diterima hanya bila kalimat yang sama memuat SUBJEK pertanyaan
-    beserta salah satu dari:
-
-    - durasi berangka ('90 hari'), atau
-    - penanda batas waktu kualitatif ('sampai', 'hingga', 'selama', 'sejak').
-
-    Ini menutup dua kesalahan lama: angka durasi milik hal lain (mis. masa
-    uji produk) tidak lagi menjawab pertanyaan garansi, dan jawaban kualitatif
-    yang benar ("bertahan sampai cache dibersihkan") tidak lagi ditolak hanya
-    karena tidak ada angka.
-
-    Batas jujur: bila subjek pertanyaan tidak bisa diekstrak (mis. "berapa
-    lama prosesnya?" -> subjek "proses" tetap diekstrak; tetapi pertanyaan
-    yang sama sekali tanpa kata benda), bukti durasi berangka di konteks mana
-    pun masih diterima. Lihat README "Batasan terbuka".
-    """
-    subjek = _subjek_durasi(pertanyaan) if pertanyaan else None
-    kalimat = re.split(r"(?<=[.!?])\s+|\n+", teks or "")
-
-    if subjek:
-        for k in kalimat:
-            if _sebut_subjek(k, subjek) and (
-                _POLA_DURASI.search(k) or _POLA_DURASI_KUALITATIF.search(k)
-            ):
-                return True
-        return False
-
-    # Tanpa subjek yang bisa diekstrak: hanya durasi berangka yang dianggap
-    # bukti. Penanda kualitatif sendirian terlalu lemah (dulu ini meloloskan
-    # "Fase 3 sampai 5").
-    return bool(_POLA_DURASI.search(teks or ""))
-
-
-_CEK = {
-    UANG: _ada_uang,
-    PERSEN: _ada_persen,
-    DURASI: _ada_durasi,
-    ORANG: _ada_orang,
-}
-
-_PESAN = {
-    UANG: "konteks tidak memuat angka uang (rupiah/juta/miliar)",
-    PERSEN: "konteks tidak memuat angka persentase",
-    DURASI: "konteks tidak memuat bukti durasi (angka atau batas waktu)",
-    ORANG: "konteks tidak memuat nama orang",
-}
-
-
-def periksa(pertanyaan: str, konteks: list[str]) -> str | None:
-    """Alasan penolakan bila konteks tidak mendukung tipe jawaban, atau None."""
+def periksa(pertanyaan: str, konteks: list[str], judul: str = "") -> str | None:
+    """Alasan penolakan bila konteks tidak mendukung, atau None kalau layak."""
     tipe = jenis_jawaban(pertanyaan)
-    if tipe is None:
-        return None
     teks = "\n".join(k or "" for k in konteks)
+    if not teks.strip():
+        return "konteks kosong"
+    if not _frasa_ada(pertanyaan, f"{judul} {teks}"):
+        return "frasa kunci pertanyaan tidak ada di konteks"
+
+    # Kata domain yang menentukan makna pertanyaan harus ada. Contoh: "retur
+    # maksimal untuk pembelian biasa" tidak boleh dijawab dari aturan uji
+    # produk baru, karena kata "pembelian" tidak ada di sana.
+    teks_kata = set(_token(f"{judul} {teks}"))
+    wajib = _ENTITAS_KERAS if tipe == UANG else _ENTITAS
+    hilang = [
+        t for t in _token(pertanyaan) if t in wajib and not _cocok_teks(t, teks_kata)
+    ]
+    if hilang:
+        return "kata kunci domain tidak ada di konteks: " + ", ".join(hilang)
+
+    if tipe == UANG:
+        if _uang_untuk(pertanyaan, teks, judul):
+            return None
+        return "konteks tidak memuat angka uang yang cocok dengan produk/kuantitas"
+
+    if tipe == ORANG:
+        # Nama yang valid adalah bukti langsung; cakupan token tidak diminta
+        # karena pertanyaan identitas sering hanya menyebut peran ("pemilik
+        # saham") yang tidak muncul di kalimat jawaban.
+        if _ada_orang(teks):
+            return None
+        return "konteks tidak memuat nama orang"
+
+    cakupan = _cakupan(pertanyaan, f"{judul} {teks}")
+    ambang = _AMBANG_CAKUPAN if tipe else _AMBANG_CAKUPAN_UMUM
+    if cakupan < ambang:
+        return f"kecocokan entitas rendah ({cakupan:.2f} < {ambang})"
+
+    if tipe == PERSEN:
+        segmen = [s for s in _segmen(teks) if _POLA_PERSEN.search(s)]
+        if not segmen:
+            return "konteks tidak memuat angka persentase"
+        return None
     if tipe == DURASI:
-        if not _ada_durasi(teks, pertanyaan):
-            return _PESAN[DURASI]
+        if not any(
+            _POLA_DURASI.search(s)
+            or _POLA_DURASI_KUALITATIF.search(s)
+            or _POLA_FREKUENSI.search(s)
+            for s in _segmen(teks)
+        ):
+            return "konteks tidak memuat bukti durasi (angka atau batas waktu)"
         return None
-    if _CEK[tipe](teks):
-        return None
-    return _PESAN[tipe]
+    return None

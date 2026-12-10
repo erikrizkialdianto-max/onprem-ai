@@ -283,6 +283,69 @@ def _tidak_ditemukan(alasan=None):
     return hasil
 
 
+def _minta_daftar(pertanyaan: str) -> bool:
+    return bool(
+        re.search(
+            r"\b(?:apa\s+saja|sebutkan|daftar|apa\s+yang\s+termasuk)\b",
+            pertanyaan.lower(),
+        )
+    )
+
+
+def _minta_cara(pertanyaan: str) -> bool:
+    return bool(re.search(r"\b(?:bagaimana|cara|langkah)\b", pertanyaan.lower()))
+
+
+def _skor_daftar(teks: str) -> int:
+    """Chunk yang memuat enumerasi lebih layak untuk pertanyaan 'apa saja'."""
+    t = teks or ""
+    skor = len(re.findall(r"\b(?:atau|serta)\b", t, re.I)) + t.count(";")
+    if len(re.findall(r",\s", t)) >= 2:
+        skor += 1
+    return skor
+
+
+def _skor_cara(pertanyaan: str, teks: str) -> int:
+    """Chunk yang memuat kalimat imperatif dari kata kerja pertanyaan.
+
+    "Bagaimana cara mencatat keberatan?" sebaiknya dijawab kalimat
+    "Catat keberatan ...", bukan bagian yang hanya menyebut kata "catatan".
+    """
+    tokens = answerability._token(pertanyaan)
+    for seg in answerability._segmen(teks):
+        awal = re.findall(r"[A-Za-z]+", seg)
+        if not awal:
+            continue
+        for t in tokens:
+            if len(t) < 4:
+                continue
+            if answerability._cocok(t, awal[0]):
+                return 1
+    return 0
+
+
+def _pilih_kandidat(pertanyaan: str, kandidat: list[dict]) -> dict:
+    """Pilih di antara chunk yang lolos gerbang.
+
+    Heuristik hanya berlaku untuk kandidat yang skornya berdekatan (>=70% skor
+    teratas). Tanpa batas ini, chunk yang jauh lebih rendah bisa menang hanya
+    karena kebetulan memuat lebih banyak kata "atau".
+    """
+    teratas = kandidat[0]
+    dekat = [h for h in kandidat if h["skor"] >= teratas["skor"] * 0.7]
+    if _minta_daftar(pertanyaan):
+        return max(dekat, key=lambda h: (_skor_daftar(h["chunk"]["text"]), h["skor"]))
+    if _minta_cara(pertanyaan):
+        return max(
+            dekat,
+            key=lambda h: (
+                _skor_cara(pertanyaan, h["chunk"]["text"]),
+                h["skor"],
+            ),
+        )
+    return teratas
+
+
 def jawab(
     pertanyaan,
     k=4,
@@ -311,38 +374,67 @@ def jawab(
     else:
         hasil = retrieve(pertanyaan, k, user_tier)
 
-    if (
-        not hasil
-        or hasil[0]["skor"] < SKOR_MIN
-        or (hasil[0]["overlap"] == 0 and hasil[0]["coverage"] < MIN_COVERAGE)
-    ):
+    if not hasil or hasil[0]["skor"] < SKOR_MIN:
         kosong = _tidak_ditemukan("tidak ada chunk yang cukup relevan")
         kosong["user_tier"] = user_tier
         return kosong
 
-    ambang = max(SKOR_MIN, hasil[0]["skor"] * 0.92)
-    relevan = [h for h in hasil if h["skor"] >= ambang][:2]
+    # Catatan: dulu ada gerbang tambahan "overlap == 0 dan coverage rendah".
+    # Gerbang itu menolak parafrase sah yang tidak berbagi kata dengan dokumen
+    # (mis. "mengembalikan data" vs "dipulihkan dengan tarik data"). Sekarang
+    # kelayakan jawab diperiksa per chunk oleh answerability, termasuk sinonim
+    # domain, sehingga gerbang leksikal di sini hanya menduplikasi keputusan.
+    # Kandidat yang layak diperiksa. Recall@3 pada set besar 100%, jadi
+    # memeriksa tiga teratas memungkinkan chunk yang benar (mis. tabel harga)
+    # dipakai walau peringkat hybrid-nya sedikit di bawah chunk produk.
+    kandidat = [h for h in hasil[:3] if h["skor"] >= SKOR_MIN]
+    if not kandidat:
+        kosong = _tidak_ditemukan("tidak ada chunk yang cukup relevan")
+        kosong["user_tier"] = user_tier
+        return kosong
 
     if veto is not None:
-        alasan_veto = veto({h["chunk"]["source"] for h in relevan}, user_tier)
+        alasan_veto = veto({h["chunk"]["source"] for h in kandidat}, user_tier)
         if alasan_veto:
             kosong = _tidak_ditemukan(alasan_veto)
             kosong["user_tier"] = user_tier
             kosong["skor_teratas"] = round(hasil[0]["skor"], 3)
             return kosong
 
-    # Gunakan hanya chunk yang akan ditampilkan (relevant[0]) agar answerability
-    # tidak lewat konteks lain yang tidak tampil di jawaban.
-    teratas = relevan[0]["chunk"]
-    alasan = answerability.periksa(pertanyaan, [teratas["text"]])
-    if alasan:
-        kosong = _tidak_ditemukan(alasan)
+    lulus = []
+    alasan_terakhir = None
+    for h in kandidat:
+        alasan = answerability.periksa(
+            pertanyaan, [h["chunk"]["text"]], h["chunk"].get("heading") or ""
+        )
+        if alasan is None:
+            lulus.append(h)
+        else:
+            alasan_terakhir = alasan
+
+    if not lulus:
+        kosong = _tidak_ditemukan(
+            alasan_terakhir or "tidak ada chunk yang didukung bukti"
+        )
         kosong["user_tier"] = user_tier
         kosong["skor_teratas"] = round(hasil[0]["skor"], 3)
         return kosong
+
+    terpilih = _pilih_kandidat(pertanyaan, lulus)
+
+    teratas = terpilih["chunk"]
     judul = teratas.get("heading") or ""
     isi = _potong(_bersih(teratas["text"]), MAKS_PANJANG_JAWABAN)
     jawaban = f"{judul}: {isi}" if judul and judul != "Umum" else isi
+
+    # Sitasi: chunk terpilih + satu kandidat terdekat sebagai konteks.
+    relevan = [terpilih]
+    for h in hasil:
+        if h is terpilih:
+            continue
+        if h["skor"] >= max(SKOR_MIN, terpilih["skor"] * 0.92):
+            relevan.append(h)
+            break
 
     sitasi, terlihat = [], set()
     for h in relevan:

@@ -1,5 +1,46 @@
 # Changelog
 
+## [2026-12-10] - Large RAG Evaluation + Grounded Answerability
+
+### Added - 132-question RAG evaluation
+- `data/datasets/rag_eval.jsonl`: 132 labeled questions over the 6-document
+  corpus, split into `jawab` (69), `tolak` (17), `jebakan` (15), and
+  `lintas_tier` (31), with a frozen `dev` (93) / `heldout` (39) split.
+- `scripts/eval_rag_large.py`: per-category accuracy, citation-source accuracy,
+  recall@1/@3/@5 measured separately from answerability, and a hard cross-tier
+  leak gate (`--split dev|heldout|all`, `--json`, `--verbose`).
+
+### Changed - Answerability gate (`answerability.py`)
+- Entity/number matching: every domain keyword in the question must appear in
+  the selected chunk; money answers must match product + quantity + unit in the
+  same table row, so a per-karton price cannot answer a per-kilogram question.
+- Table rows are split from the flattened ingest form (`| |`) before checking,
+  so price tables are evaluated row by row instead of as one blob.
+- Indonesian morphology: nasal restoration (`memulihkan` ↔ `dipulihkan`,
+  `menulis` ↔ `ditulis`) and a small measured synonym map (`izin` ↔
+  `persetujuan`, `survei` ↔ `kunjungan`, `memulihkan` ↔ `tarik data`).
+- Untyped questions use a lower coverage threshold (0.4) than typed questions
+  (0.6); the old zero-overlap guard was removed because it rejected valid
+  paraphrases before the gate could inspect them.
+
+### Changed - Answer selection (`retrieval.py`)
+- Answerability is evaluated over the top-3 candidates; the first candidate
+  that passes is no longer taken blindly. For "apa saja" questions a nearby
+  candidate with an enumeration can win, and for "bagaimana cara" questions a
+  candidate with the matching imperative sentence can win. The preference only
+  applies within 70% of the top score.
+
+### Results (measured, not fabricated)
+- `eval_bersih.py`: 12/12 answers, 2/2 traps refused (was 11/12).
+- `eval_rag_large.py --split dev`: 93/93 (100%).
+- `eval_rag_large.py --split heldout` (run once): 31/39 (79.5%); recall@3 100%,
+  cross-tier leak 0. The dev→held-out gap and every failing case are listed in
+  the README; held-out was not used to tune.
+- Answerability held-out: 3/5 answered, 4/5 refused. One frozen "must refuse"
+  label is now stale because `kebijakan_retur.md` really does contain product
+  warranty durations; both historical and current numbers are reported.
+- Full suite: 146 passed.
+
 ## [2026-12-10] - Answerability Gate + Security + Infrastructure Fixes
 
 ### Fixed - Answerability (RAG core)

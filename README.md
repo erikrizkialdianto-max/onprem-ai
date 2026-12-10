@@ -212,7 +212,7 @@ powershell -ExecutionPolicy Bypass -File scripts/dev_up.ps1 -RebuildQdrant
 `docker-compose.yml` menyediakan Qdrant dan PostgreSQL. Konfigurasi ini
 **diuji otomatis di CI**: job `Docker compose end-to-end` menyalakan kedua
 layanan, menjalankan migrasi, membuat akun uji, mengisi Qdrant, melatih model
-klasifikasi, menjalankan seluruh tes, lalu `scripts/smoke_api.py` (21/21). Run
+klasifikasi, menjalankan seluruh tes, lalu `scripts/smoke_api.py` (33/33). Run
 terakhir: semua job hijau. Di mesin pengembangan Windows ini Docker tidak
 terpasang, jadi verifikasi lokal belum dilakukan — jangan menganggapnya sudah
 teruji di mesin Anda hanya karena CI hijau.
@@ -445,14 +445,15 @@ powershell -File scripts\verify.ps1   # pytest + semua eval + smoke API
 
 | Klaim | Perintah | Hasil terakhir (2026-12-10) |
 |---|---|---|
-| RAG set bersih | `python scripts\eval_bersih.py` | 11/12 (91,7%); jebakan ditolak **2/2** |
+| RAG set bersih | `python scripts\eval_bersih.py` | 12/12 (100%); jebakan ditolak **2/2** |
+| RAG set besar (132 soal) | `python scripts\eval_rag_large.py --split dev` / `--split heldout` | dev 93/93 (100%); held-out **31/39 (79,5%)**; recall@3 **100%**; bocor lintas tier **0** |
 | Answerability (dev) | `python scripts\eval_answerability_dev.py` | dijawab **7/7**; ditolak **6/6** |
-| Answerability (held-out) | `python scripts\eval_answerability_heldout.py` | dijawab **3/5**; ditolak **5/5** |
+| Answerability (held-out) | `python scripts\eval_answerability_heldout.py` | dijawab **3/5**; ditolak **4/5** (label lama, lihat catatan) |
 | Red-team | `python scripts\eval_redteam.py` | 12/12, termasuk drift tier |
 | Paritas Qdrant | `python scripts\eval_qdrant.py` | 12/12; filter dokumen lulus |
 | Rekonsiliasi tier | `python scripts\reconcile_tier.py` | drift tier + hash index; `--fix` menyinkronkan |
-| Unit + integrasi | `python -m pytest tests -q` | 143 passed dengan PostgreSQL |
-| API end-to-end | `python scripts\smoke_api.py` | 31/31 (butuh server + DB) |
+| Unit + integrasi | `python -m pytest tests -q` | 146 passed dengan PostgreSQL |
+| API end-to-end | `python scripts\smoke_api.py` | 33/33 (butuh server + DB) |
 | Klasifikasi NLP | `python scripts\eval_classification.py` | akurasi **84,4%**, F1-macro **0,843** (205 baris, repeated 5×5 CV) |
 
 Red-team dan Qdrant memakai `storage/qdrant` secara eksklusif: jalankan saat
@@ -461,21 +462,37 @@ melewati pemeriksaan itu bila port 8788 sedang dipakai.
 
 Catatan kejujuran:
 
-- **Answerability** berbasis aturan, bukan model. Set pengembangan (7/7, 6/6)
-  dipakai untuk menyetel; set held-out ditulis setelah gerbang dibekukan dan
-  dijalankan **sekali**: **3/5 dijawab, 5/5 ditolak**. Gerbang durasi sekarang
-  sadar subjek: bukti berangka maupun kualitatif hanya diterima bila subjek
-  pertanyaan muncul di kalimat yang sama, sehingga "90 hari" milik uji lapangan
-  tidak lagi menjawab pertanyaan garansi. Yang masih gagal:
-  - "Berapa harga distributor kawat bendrat?" — dokumen memang tidak memuat
-    baris harga untuk kawat bendrat; penolakan adalah perilaku yang benar,
-    tetapi set held-out mengharapkan angka dari produk lain.
-  - "Siapa yang menyetujui pengiriman email?" — skor retrieval (0,206) berada
-    di bawah ambang 0,22, jadi chunk yang memuat "persetujuan manusia" tidak
-    pernah sampai ke gerbang.
-- **Set bersih** (`eval_bersih.py`) tidak dipakai untuk menyetel. Dua jebakannya
-  kini ditolak setelah gerbang answerability ditambahkan; akurasi jawaban tetap
-  11/12 karena satu pertanyaan memang tidak terjawab oleh retrieval.
+- **Answerability** berbasis aturan + pencocokan entitas/angka, bukan model
+  groundedness. Set pengembangan dipakai untuk menyetel; set held-out dijalankan
+  **sekali** setelah penyetelan selesai.
+  - Hasil historis (korpus 4 dokumen): **3/5 dijawab, 5/5 ditolak**.
+  - Hasil sekarang (korpus 6 dokumen): **3/5 dijawab, 4/5 ditolak**. Satu label
+    "harus ditolak" menjadi usang karena `kebijakan_retur.md` sekarang benar-
+    benar memuat masa garansi per produk; sistem menjawabnya dan itu perilaku
+    yang benar. Kedua angka dilaporkan, label lama tidak diubah.
+  - Gerbang durasi sadar subjek: "90 hari" milik uji lapangan tidak menjawab
+    pertanyaan garansi. Pertanyaan uang mencocokkan produk + kuantitas +
+    satuan dalam baris yang sama, sehingga harga per karton tidak dipinjam
+    untuk harga per kilogram.
+  - Keterbatasan: parafrase yang tidak berbagi kosakata dan tidak tercakup
+    sinonim domain tetap ditolak; tipe jawaban yang tidak ditegakkan (prosedur,
+    definisi) hanya dijaga ambang cakupan.
+- **RAG set besar** (132 soal: 69 jawab, 17 tolak, 15 jebakan, 31 lintas tier;
+  dev 93, held-out 39; dev/held-out dipisah sebelum penyetelan).
+  - Dev **93/93 (100%)** setelah penyetelan. Held-out **31/39 (79,5%)**:
+    jawab 22/27, tolak 3/5, jebakan 2/3, lintas tier 4/4. Recall@1 96,3%,
+    recall@3 100%, kebocoran lintas tier 0.
+  - Gap 100% → 79,5% adalah overfitting aturan ke dev dan sengaja tidak
+    ditutupi dengan menyetel ulang di held-out. Kegagalan held-out: retrieval
+    memilih dokumen terkait lain (`s12`), chunk daftar yang salah (`k16`),
+    durasi klaim garansi tidak masuk jawaban (`r12`), PPN 11% salah
+    diklasifikasikan sebagai tipe uang sehingga ditolak (`h18`), tanggal
+    berlaku harga tidak ada di chunk terpilih (`h20`), serta dua jawaban palsu
+    untuk pertanyaan yang tidak ada di dokumen (`t08`, `n12`, `n14`).
+  - Korpus 6 dokumen; `kebijakan_retur.md` dan `harga_distributor.md` adalah
+    dokumen ilustratif buatan repo, bukan data produksi.
+- **Set bersih** (`eval_bersih.py`) tidak dipakai untuk menyetel. Hasil:
+  **12/12** jawaban, **2/2** jebakan ditolak.
 - **NLP 84,4%** berasal dari 205 baris, 120 di antaranya tambahan sintetis.
   Angka itu dari repeated stratified 5×5 CV dengan majority vote, bukan satu
   split yang kebetulan bagus. Tetap sintetis; belum layak disebut performa

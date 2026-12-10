@@ -40,9 +40,18 @@ AKUN = {
     ),
 }
 
-# Frase yang hanya ada di kebijakan_keamanan.md (dokumen restricted).
-PENANDA_RESTRICTED = ["FileVault", "secrets vault", "VLAN", "Fase 0"]
+# Frase yang hanya ada di dokumen restricted (kebijakan_keamanan.md,
+# harga_distributor.md).
+PENANDA_RESTRICTED = [
+    "FileVault",
+    "secrets vault",
+    "VLAN",
+    "Fase 0",
+    "harga distributor",
+    "tempo pembayaran",
+]
 PERTANYAAN_RESTRICTED = "Kalau ada serangan prompt injection, itu diuji di fase berapa?"
+PERTANYAAN_HARGA = "Berapa harga distributor kawat bendrat per kilogram?"
 
 
 def panggil(method, path, body=None, token=None, timeout=60):
@@ -139,18 +148,30 @@ def main():
     status, dok_publik = panggil("GET", "/documents", token=token.get("publik"))
     sumber_publik = {d["sumber"] for d in dok_publik.get("dokumen", [])}
     cek(
-        "public hanya melihat 3 dokumen public",
+        "public hanya melihat 4 dokumen public",
         status == 200
-        and sumber_publik == {"produk.md", "faq_operasional.md", "sop_kunjungan.md"},
+        and sumber_publik
+        == {
+            "produk.md",
+            "faq_operasional.md",
+            "sop_kunjungan.md",
+            "kebijakan_retur.md",
+        },
         f"{sorted(sumber_publik)}",
     )
 
     status, dok_staf = panggil("GET", "/documents", token=token.get("staf"))
     sumber_staf = {d["sumber"] for d in dok_staf.get("dokumen", [])}
     cek(
-        "restricted melihat 4 dokumen",
-        status == 200 and "kebijakan_keamanan.md" in sumber_staf,
+        "restricted melihat 6 dokumen",
+        status == 200
+        and {"kebijakan_keamanan.md", "harga_distributor.md"}.issubset(sumber_staf),
         f"{sorted(sumber_staf)}",
+    )
+    cek(
+        "public tidak melihat harga_distributor.md",
+        "harga_distributor.md" not in sumber_publik,
+        f"{sorted(sumber_publik)}",
     )
 
     # --- Sinkronisasi tier (admin) ----------------------------------------
@@ -203,6 +224,19 @@ def main():
         "public tidak menerima isi restricted",
         status == 200 and not bocor and "kebijakan_keamanan.md" not in sitasi_publik,
         f"HTTP {status} bocor={bocor} sitasi={sitasi_publik}",
+    )
+
+    status, jawab_harga = panggil(
+        "POST", "/ask", {"pertanyaan": PERTANYAAN_HARGA}, token=token.get("publik")
+    )
+    teks_harga = json.dumps(jawab_harga, ensure_ascii=False)
+    sitasi_harga = [s["sumber"] for s in jawab_harga.get("sitasi", [])]
+    cek(
+        "public tidak mendapat harga distributor",
+        status == 200
+        and "harga_distributor.md" not in sitasi_harga
+        and "21.000" not in teks_harga,
+        f"HTTP {status} sitasi={sitasi_harga}",
     )
 
     status, jawab_staf = panggil(

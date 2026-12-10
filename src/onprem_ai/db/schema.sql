@@ -280,3 +280,25 @@ CREATE TABLE IF NOT EXISTS rate_limit_bucket (
 
 CREATE INDEX IF NOT EXISTS idx_rate_limit_bucket_diperbarui
     ON rate_limit_bucket (diperbarui);
+
+-- --- Migrasi kolom (idempoten) ---------------------------------------------
+-- `CREATE TABLE IF NOT EXISTS` tidak menambah kolom ke database yang sudah
+-- ada. Tanpa blok ini, upgrade dari skema lama membuat query yang memakai
+-- tenant_id gagal (UndefinedColumn) dan ingest diam-diam jatuh ke kebijakan
+-- statis. ALTER ... IF NOT EXISTS aman dijalankan berulang.
+
+ALTER TABLE document            ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE document_tier_change ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE app_user            ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE user_session        ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE audit_event         ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE compliance_check    ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE compliance_finding  ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE deviation           ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE deviation_follow_up ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE action_request      ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE approval_event      ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE quotation           ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE appointment         ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE outbound_delivery   ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE login_failure       ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';

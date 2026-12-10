@@ -57,16 +57,35 @@ def bagian_markdown(teks):
 
 
 def pecah_bagian(judul, baris, maks=MAKS_KARAKTER, overlap=OVERLAP):
-    """Gabungkan unit kalimat sebuah bagian menjadi chunk berukuran maks."""
+    """Gabungkan unit kalimat sebuah bagian menjadi chunk berukuran maks.
+
+    Baris tabel Markdown (`| ... |`) diperlakukan sebagai SATU unit dan tidak
+    pernah dipecah di tengah baris. Memotong tabel membuat harga dan kolom
+    kehilangan pasangannya, sehingga retrieval bisa mengutip harga produk yang
+    salah. Tabel yang lebih panjang dari `maks` tetap disimpan utuh sebagai
+    chunk tersendiri.
+    """
     unit = []
+    tabel = []
+
+    def _tutup_tabel():
+        if tabel:
+            unit.append(" ".join(tabel))
+            tabel.clear()
+
     for b in baris:
         b = _bersih_baris(b)
         if not b:
             continue
+        if b.startswith("|"):
+            tabel.append(b)
+            continue
+        _tutup_tabel()
         for kal in re.split(r"(?<=[.!?])\s+", b):
             kal = kal.strip()
             if kal:
                 unit.append(kal)
+    _tutup_tabel()
 
     if not unit:
         return []
@@ -75,22 +94,30 @@ def pecah_bagian(judul, baris, maks=MAKS_KARAKTER, overlap=OVERLAP):
     for kal in unit:
         if len(buf) + len(kal) + 1 <= maks:
             buf = (buf + " " + kal).strip()
+            continue
+        if buf:
+            chunks.append(buf)
+            ekor = buf[-overlap:]
+            sp = ekor.find(" ")
+            ekor = ekor[sp + 1 :] if sp >= 0 else ""
         else:
-            if buf:
-                chunks.append(buf)
-                ekor = buf[-overlap:]
-                sp = ekor.find(" ")
-                ekor = ekor[sp + 1 :] if sp >= 0 else ""
-            else:
-                ekor = ""
-            buf = (ekor + " " + kal).strip()
-            while len(buf) > maks:
-                potong = buf[:maks]
-                sp = potong.rfind(" ")
-                if sp > maks * 0.6:
-                    potong = potong[:sp]
-                chunks.append(potong)
-                buf = buf[len(potong) :].strip()
+            ekor = ""
+        buf = (ekor + " " + kal).strip()
+        # Tabel utuh: jangan pernah dipecah per kata.
+        if kal.startswith("|"):
+            if len(buf) > maks:
+                if buf != kal:
+                    chunks.append(buf[: -len(kal)].strip())
+                chunks.append(kal)
+                buf = ""
+            continue
+        while len(buf) > maks:
+            potong = buf[:maks]
+            sp = potong.rfind(" ")
+            if sp > maks * 0.6:
+                potong = potong[:sp]
+            chunks.append(potong)
+            buf = buf[len(potong) :].strip()
     if buf:
         chunks.append(buf)
     return chunks
