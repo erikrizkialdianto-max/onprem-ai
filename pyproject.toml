@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "onprem-ai"
 version = "0.10.0"
-description = "Asisten dokumen on-premise: RAG dengan ACL per tier, klasifikasi teks, PostgreSQL, dan uji red-team."
+description = "Asisten dokumen on-premise: RAG dengan ACL per tier, klasifikasi teks, PostgreSQL, MCP Server, dan Human-in-the-Loop Automation fitur webhook & outbound (PDF, .ics, HMAC)."
 readme = "README.md"
 requires-python = ">=3.12"
 license = { file = "LICENSE" }

@@ -1,5 +1,16 @@
 # On-Prem AI
 
+**Executive Summary (English):**
+On-Prem AI is a fully self-contained document assistant running entirely on-premise. It answers questions from SOPs, safety policies, product catalogs, and FAQs with citations, tier-based access control, and full audit logging. No data, questions, or credentials are sent to third-party APIs. It uses static 256-dimensional embeddings + TF-IDF (CPU-only) and is designed to replace manual searching through shared drives with a single endpoint, measured answers, and access guarantees independent of user honesty.
+
+| | |
+|---|---|
+| Versi | 0.10.0 |
+| Python | 3.12+ (diuji di 3.14.7, Windows) |
+| Database | PostgreSQL 15+ |
+| Lisensi | MIT |
+| Status | Pilot internal; belum ada deployment produksi multi-tenant |
+
 [![CI](https://github.com/erikrizkialdianto-max/onprem-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/erikrizkialdianto-max/onprem-ai/actions/workflows/ci.yml)
 
 Asisten dokumen internal yang berjalan **sepenuhnya di mesin sendiri**: menjawab
