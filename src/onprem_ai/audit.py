@@ -8,6 +8,8 @@ from onprem_ai import settings
 
 _peringatan_ditampilkan = False
 
+DEFAULT_TENANT = "default"
+
 
 def catat(
     *,
@@ -20,6 +22,7 @@ def catat(
     top_score=None,
     latency_ms=None,
     channel="api",
+    tenant_id=DEFAULT_TENANT,
 ):
     """Tidak pernah menggagalkan jawaban: audit adalah efek samping."""
     global _peringatan_ditampilkan
@@ -38,6 +41,7 @@ def catat(
                 top_score=top_score,
                 latency_ms=latency_ms,
                 channel=channel,
+                tenant_id=tenant_id,
             )
             return "postgres"
         except Exception as exc:  # noqa: BLE001
@@ -60,6 +64,7 @@ def catat(
         "skor": top_score,
         "ms": latency_ms,
         "kanal": channel,
+        "tenant": tenant_id,
     }
     with settings.AUDIT_FALLBACK.open("a", encoding="utf-8") as f:
         f.write(json.dumps(entri, ensure_ascii=False) + "\n")

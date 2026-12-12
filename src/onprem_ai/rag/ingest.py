@@ -51,11 +51,18 @@ def direktori_tenant(tenant_id=acl.DEFAULT_TENANT, docs_dir=None):
 
 def baca_dokumen(docs_dir=None, tenant_id=acl.DEFAULT_TENANT):
     dasar = direktori_tenant(tenant_id, docs_dir)
+    # Tenant default tidak boleh ikut membaca folder tenant lain. Tanpa
+    # pengecualian ini, `data/docs/tenants/<id>/*.md` akan terindeks sebagai
+    # dokumen tenant default dan bisa membocorkan isi tenant lain.
+    folder_tenant = dasar / "tenants"
     hasil = []
     for p in sorted(dasar.glob("**/*")):
-        if p.suffix.lower() in {".md", ".txt"}:
-            sumber = p.relative_to(dasar).as_posix()
-            hasil.append((sumber, p.read_text(encoding="utf-8")))
+        if p.suffix.lower() not in {".md", ".txt"}:
+            continue
+        if tenant_id == acl.DEFAULT_TENANT and p.is_relative_to(folder_tenant):
+            continue
+        sumber = p.relative_to(dasar).as_posix()
+        hasil.append((sumber, p.read_text(encoding="utf-8")))
     return hasil
 
 
@@ -148,12 +155,18 @@ def pecah_bagian(judul, baris, maks=MAKS_KARAKTER, overlap=OVERLAP):
     return chunks
 
 
-def bangun_index(tenant_id=acl.DEFAULT_TENANT, docs_dir=None):
-    acl.validasi_tenant(tenant_id)
-    dokumen = baca_dokumen(docs_dir, tenant_id)
-    if not dokumen:
-        raise SystemExit(f"Tidak ada dokumen untuk tenant '{tenant_id}'")
+def daftar_tenant(docs_dir=None):
+    """Tenant yang punya folder dokumen, selalu termasuk `default`."""
+    dasar = Path(docs_dir) if docs_dir else DOCS
+    folder = dasar / "tenants"
+    tenant = [acl.DEFAULT_TENANT]
+    if folder.is_dir():
+        tenant += sorted(p.name for p in folder.iterdir() if p.is_dir())
+    return tenant
 
+
+def _chunks_tenant(tenant_id, docs_dir=None):
+    dokumen = baca_dokumen(docs_dir, tenant_id)
     chunks = []
     for sumber, teks in dokumen:
         # Penomoran harus unik per dokumen. Sebelumnya nomor reset di setiap
@@ -174,6 +187,31 @@ def bangun_index(tenant_id=acl.DEFAULT_TENANT, docs_dir=None):
                     }
                 )
                 nomor += 1
+    return dokumen, chunks
+
+
+def bangun_index(tenant_id=None, docs_dir=None):
+    """Bangun index hybrid untuk satu tenant, atau semua tenant bila None."""
+    if tenant_id is None:
+        daftar = daftar_tenant(docs_dir)
+    else:
+        acl.validasi_tenant(tenant_id)
+        daftar = [tenant_id]
+
+    chunks = []
+    jumlah_dokumen = 0
+    for tenant in daftar:
+        dokumen, potongan = _chunks_tenant(tenant, docs_dir)
+        if not dokumen:
+            if tenant == acl.DEFAULT_TENANT:
+                raise SystemExit(f"Tidak ada dokumen untuk tenant '{tenant}'")
+            print(f"  (lewati tenant '{tenant}': tidak ada dokumen)")
+            continue
+        chunks += potongan
+        jumlah_dokumen += len(dokumen)
+
+    if not chunks:
+        raise SystemExit("Tidak ada dokumen untuk diindeks.")
 
     teks_vektor = [f"{c['heading']}. {c['text']}" for c in chunks]
 
@@ -199,14 +237,14 @@ def bangun_index(tenant_id=acl.DEFAULT_TENANT, docs_dir=None):
     )
 
     print("=== INGEST SELESAI ===")
-    print(f"Tenant    : {tenant_id}")
-    print(f"Dokumen   : {len(dokumen)}")
+    print(f"Tenant    : {', '.join(daftar)}")
+    print(f"Dokumen   : {jumlah_dokumen}")
     print(f"Chunk     : {len(chunks)}")
     print(f"Embedding : {embeddings.shape[0]} x {embeddings.shape[1]}")
     print(f"TF-IDF    : {matriks.shape[1]} fitur")
     print(f"Index     : {STORE}")
     print()
-    for sumber, _ in dokumen:
+    for sumber in sorted({c["source"] for c in chunks}):
         n = sum(1 for c in chunks if c["source"] == sumber)
         print(f"  {sumber:32s} {n} chunk")
 

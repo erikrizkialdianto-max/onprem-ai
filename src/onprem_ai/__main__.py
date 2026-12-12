@@ -53,20 +53,23 @@ def cmd_serve(args):
 
 def cmd_ingest(args):
     from onprem_ai.rag import acl, store
-    from onprem_ai.rag.ingest import bangun_index
+    from onprem_ai.rag.ingest import bangun_index, daftar_tenant
 
+    tenant_arg = getattr(args, "tenant", None)
+    daftar = [tenant_arg] if tenant_arg else daftar_tenant()
     if settings.DATABASE_URL:
         try:
             from onprem_ai.db import repository
 
-            acl.set_tier_map(repository.dokumen_tier())
+            for tenant in daftar:
+                acl.set_tier_map(repository.dokumen_tier(tenant), tenant)
             print("Kebijakan tier : PostgreSQL (tabel document)")
         except Exception as exc:  # noqa: BLE001
             print(f"Kebijakan tier : statis ({exc.__class__.__name__})")
     else:
         print("Kebijakan tier : statis (DATABASE_URL kosong)")
 
-    bangun_index()
+    bangun_index(tenant_arg)
     if args.qdrant:
         store.bangun(paksa=args.paksa)
         store.tutup()
@@ -143,14 +146,19 @@ def cmd_mcp(args):
 def cmd_user(args):
     from onprem_ai.auth import service as auth
     from onprem_ai.db import repository
+    from onprem_ai.rag import acl
 
     if args.aksi == "create":
         password = _password_diminta(args.email)
+        tenant = getattr(args, "tenant", acl.DEFAULT_TENANT)
         try:
-            user = auth.buat_user(args.email, password, args.role)
+            user = auth.buat_user(args.email, password, args.role, tenant)
         except auth.AuthError as exc:
             raise SystemExit(f"Gagal: {exc}") from exc
-        print(f"User dibuat: {user['email']} (role {user['role']}, id {user['id']})")
+        print(
+            f"User dibuat: {user['email']} "
+            f"(role {user['role']}, tenant {user['tenant_id']}, id {user['id']})"
+        )
         return 0
 
     if args.aksi == "list":
@@ -158,9 +166,12 @@ def cmd_user(args):
         if not baris:
             print("Belum ada user.")
             return 0
-        print(f"{'id':>3}  {'email':32s} {'role':11s} aktif")
+        print(f"{'id':>3}  {'email':32s} {'role':11s} {'tenant':14s} aktif")
         for u in baris:
-            print(f"{u['id']:>3}  {u['email']:32s} {u['role']:11s} {u['is_active']}")
+            print(
+                f"{u['id']:>3}  {u['email']:32s} {u['role']:11s} "
+                f"{u['tenant_id']:14s} {u['is_active']}"
+            )
         return 0
 
     if args.aksi == "disable":
@@ -213,6 +224,11 @@ def bangun_parser():
     s = sub.add_parser("ingest", help="bangun index hybrid + Qdrant")
     s.add_argument("--qdrant", action="store_true", help="isi koleksi Qdrant")
     s.add_argument("--paksa", action="store_true", help="bangun ulang koleksi")
+    s.add_argument(
+        "--tenant",
+        default=None,
+        help="hanya tenant ini (default: default + semua folder data/docs/tenants/*)",
+    )
     s.set_defaults(func=cmd_ingest)
 
     s = sub.add_parser("train-nlp", help="latih model klasifikasi")
@@ -259,6 +275,7 @@ def bangun_parser():
     c.add_argument(
         "--role", choices=["public", "restricted", "admin"], default="public"
     )
+    c.add_argument("--tenant", default="default")
     c.set_defaults(func=cmd_user)
     su.add_parser("list").set_defaults(func=cmd_user)
     for nama in ("disable", "enable", "password"):

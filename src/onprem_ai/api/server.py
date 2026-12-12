@@ -152,6 +152,11 @@ def hanya_admin(user=Depends(pengguna_sekarang)):
     return user
 
 
+def _tenant(user):
+    """Tenant selalu dari akun, tidak pernah dari body/header."""
+    return user.get("tenant_id") or acl.DEFAULT_TENANT
+
+
 # --- Endpoint --------------------------------------------------------------
 
 
@@ -216,6 +221,7 @@ def me(user=Depends(pengguna_sekarang)):
         "email": user["email"],
         "role": user["role"],
         "tier": user["tier"],
+        "tenant_id": _tenant(user),
         "expires_at": user["expires_at"],
     }
 
@@ -223,7 +229,7 @@ def me(user=Depends(pengguna_sekarang)):
 @app.get("/documents")
 def documents(user=Depends(pengguna_sekarang)):
     tier = acl.tier_terlihat(user["tier"])
-    baris = repository.daftar_dokumen(tier)
+    baris = repository.daftar_dokumen(tier, _tenant(user))
     return {
         "ok": True,
         "user_tier": user["tier"],
@@ -250,17 +256,18 @@ def ubah_tier_dokumen(sumber: str, body: TierBody, user=Depends(hanya_admin)):
     sinkronisasi Qdrant gagal, jawaban tetap fail-closed karena veto akhir
     membaca PostgreSQL; pengguna mendapat 503 yang menyebut status parsial.
     """
-    hasil = repository.ubah_tier_dokumen(sumber, body.tier)
+    hasil = repository.ubah_tier_dokumen(sumber, body.tier, _tenant(user))
     if not hasil:
         raise HTTPException(
             status_code=404,
             detail=f"Dokumen '{sumber}' tidak terdaftar di PostgreSQL.",
         )
 
-    acl.set_tier_map(repository.dokumen_tier())
+    tenant = _tenant(user)
+    acl.set_tier_map(repository.dokumen_tier(tenant), tenant)
 
     try:
-        titik = store.set_tier_dokumen(sumber, body.tier)
+        titik = store.set_tier_dokumen(sumber, body.tier, tenant)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(
             status_code=503,
@@ -278,6 +285,7 @@ def ubah_tier_dokumen(sumber: str, body: TierBody, user=Depends(hanya_admin)):
         oleh=user["email"],
         role=user["role"],
         titik_qdrant=titik,
+        tenant_id=tenant,
     )
     return {
         "ok": True,
@@ -301,7 +309,8 @@ def ask(body: AskBody, user=Depends(pengguna_sekarang)):
         )
 
     # Muat ulang kebijakan supaya perubahan tier langsung berlaku.
-    acl.set_tier_map(repository.dokumen_tier())
+    tenant = _tenant(user)
+    acl.set_tier_map(repository.dokumen_tier(tenant), tenant)
 
     try:
         if body.mode == "llm":
@@ -310,6 +319,7 @@ def ask(body: AskBody, user=Depends(pengguna_sekarang)):
                 k=body.k,
                 user_tier=user["tier"],
                 pengguna=user,
+                tenant_id=tenant,
             )
             teks, disensor = acl.redaksi(hasil.get("jawaban") or "")
             hasil["jawaban"] = teks
@@ -321,6 +331,7 @@ def ask(body: AskBody, user=Depends(pengguna_sekarang)):
             user_tier=user["tier"],
             k=body.k,
             pengguna=user,
+            tenant_id=tenant,
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -349,7 +360,8 @@ def ask_stream(body: AskBody, user=Depends(pengguna_sekarang)):
             detail="Streaming hanya tersedia untuk mode 'llm'.",
         )
 
-    acl.set_tier_map(repository.dokumen_tier())
+    tenant = _tenant(user)
+    acl.set_tier_map(repository.dokumen_tier(tenant), tenant)
 
     def acara():
         try:
@@ -359,6 +371,7 @@ def ask_stream(body: AskBody, user=Depends(pengguna_sekarang)):
                 user_tier=user["tier"],
                 pengguna=user,
                 channel="api-stream",
+                tenant_id=tenant,
             ):
                 yield f"event: {ev['event']}\ndata: {json.dumps(ev['data'], ensure_ascii=False)}\n\n"
         except RuntimeError as exc:
@@ -388,7 +401,7 @@ def klasifikasi(body: KlasifikasiBody, user=Depends(pengguna_sekarang)):
 @app.get("/audit")
 def audit_terakhir(batas: int = 20, user=Depends(hanya_admin)):
     batas = max(1, min(batas, 200))
-    baris = repository.audit_terakhir(batas)
+    baris = repository.audit_terakhir(batas, _tenant(user))
     return {
         "ok": True,
         "jumlah": len(baris),
@@ -419,7 +432,8 @@ def _boleh_lihat_check(cek, user):
 @app.post("/compliance/check")
 def compliance_check(body: ComplianceBody, user=Depends(pengguna_sekarang)):
     """Periksa satu laporan terhadap aturan SOP yang disetujui manusia."""
-    acl.set_tier_map(repository.dokumen_tier())
+    tenant = _tenant(user)
+    acl.set_tier_map(repository.dokumen_tier(tenant), tenant)
     mulai = time.perf_counter()
     hasil = compliance.periksa(body.laporan, user["tier"])
     latensi = int((time.perf_counter() - mulai) * 1000)
@@ -430,6 +444,7 @@ def compliance_check(body: ComplianceBody, user=Depends(pengguna_sekarang)):
         engine="rule",
         temuan=hasil["temuan"],
         latency_ms=latensi,
+        tenant_id=tenant,
     )
     hasil["temuan"] = simpan["temuan"]
     hasil["check_id"] = simpan["id"]
@@ -447,7 +462,7 @@ def compliance_check(body: ComplianceBody, user=Depends(pengguna_sekarang)):
 def compliance_checks(batas: int = 20, user=Depends(pengguna_sekarang)):
     batas = max(1, min(batas, 100))
     email = None if user["role"] == "admin" else user["email"]
-    baris = repository.daftar_compliance_checks(batas, email)
+    baris = repository.daftar_compliance_checks(batas, email, _tenant(user))
     return {
         "ok": True,
         "jumlah": len(baris),
@@ -468,7 +483,8 @@ def compliance_checks(batas: int = 20, user=Depends(pengguna_sekarang)):
 
 @app.get("/compliance/checks/{check_id}")
 def compliance_detail(check_id: int, user=Depends(pengguna_sekarang)):
-    cek = repository.ambil_compliance_check(check_id)
+    tenant = _tenant(user)
+    cek = repository.ambil_compliance_check(check_id, tenant)
     if not cek:
         raise HTTPException(status_code=404, detail="Pemeriksaan tidak ditemukan.")
     if not _boleh_lihat_check(cek, user):
@@ -476,7 +492,7 @@ def compliance_detail(check_id: int, user=Depends(pengguna_sekarang)):
             status_code=403,
             detail="Tidak boleh melihat pemeriksaan ini.",
         )
-    temuan = repository.ambil_findings(check_id)
+    temuan = repository.ambil_findings(check_id, tenant)
     return {
         "ok": True,
         "id": cek["id"],
@@ -490,11 +506,12 @@ def compliance_detail(check_id: int, user=Depends(pengguna_sekarang)):
 
 @app.post("/deviations")
 def buat_deviasi(body: DeviasiBody, user=Depends(pengguna_sekarang)):
-    finding = repository.ambil_finding(body.finding_id)
+    tenant = _tenant(user)
+    finding = repository.ambil_finding(body.finding_id, tenant)
     if not finding:
         raise HTTPException(status_code=404, detail="Temuan tidak ditemukan.")
     tier_boleh = acl.tier_terlihat(user["tier"])
-    if acl.tier_dokumen(finding["source_file"]) not in tier_boleh:
+    if acl.tier_dokumen(finding["source_file"], tenant) not in tier_boleh:
         raise HTTPException(
             status_code=403,
             detail="Tidak boleh membuat deviasi dari temuan ini.",
@@ -509,7 +526,7 @@ def buat_deviasi(body: DeviasiBody, user=Depends(pengguna_sekarang)):
         )
     try:
         dev = repository.buat_deviasi(
-            body.finding_id, email, body.due_date, user["email"]
+            body.finding_id, email, body.due_date, user["email"], tenant
         )
     except pg_errors.UniqueViolation as exc:
         raise HTTPException(
@@ -525,7 +542,7 @@ def daftar_deviasi(
     user=Depends(pengguna_sekarang),
 ):
     email = None if user["role"] == "admin" else user["email"]
-    baris = repository.daftar_deviasi(status, email)
+    baris = repository.daftar_deviasi(status, email, _tenant(user))
     return {
         "ok": True,
         "jumlah": len(baris),
@@ -554,7 +571,7 @@ def tindak_lanjut(
     body: TindakLanjutBody,
     user=Depends(pengguna_sekarang),
 ):
-    dev = repository.ambil_deviasi(deviasi_id)
+    dev = repository.ambil_deviasi(deviasi_id, _tenant(user))
     if not dev:
         raise HTTPException(status_code=404, detail="Deviasi tidak ditemukan.")
     boleh, alasan = approval.boleh_menindaklanjuti(dev, user)
@@ -566,7 +583,7 @@ def tindak_lanjut(
             raise HTTPException(status_code=403, detail=alasan_tutup)
     try:
         hasil = repository.tindak_lanjut_deviasi(
-            deviasi_id, body.catatan, body.status, user["email"]
+            deviasi_id, body.catatan, body.status, user["email"], _tenant(user)
         )
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -578,6 +595,7 @@ def tindak_lanjut(
 
 @app.post("/actions")
 def ajukan_aksi(body: AksiBody, user=Depends(pengguna_sekarang)):
+    tenant = _tenant(user)
     if body.action_type == "tutup_deviasi":
         deviasi_id = body.payload.get("deviation_id")
         if not isinstance(deviasi_id, int):
@@ -585,11 +603,11 @@ def ajukan_aksi(body: AksiBody, user=Depends(pengguna_sekarang)):
                 status_code=400,
                 detail="payload.deviation_id wajib berupa integer.",
             )
-        dev = repository.ambil_deviasi(deviasi_id)
+        dev = repository.ambil_deviasi(deviasi_id, tenant)
         if not dev:
             raise HTTPException(status_code=404, detail="Deviasi tidak ditemukan.")
         tier_boleh = acl.tier_terlihat(user["tier"])
-        if acl.tier_dokumen(dev["source_file"]) not in tier_boleh:
+        if acl.tier_dokumen(dev["source_file"], tenant) not in tier_boleh:
             raise HTTPException(
                 status_code=403,
                 detail="Tidak boleh mengusulkan aksi untuk deviasi ini.",
@@ -605,7 +623,7 @@ def ajukan_aksi(body: AksiBody, user=Depends(pengguna_sekarang)):
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
     aksi = repository.buat_action_request(
-        user["email"], body.action_type, body.payload, body.reason
+        user["email"], body.action_type, body.payload, body.reason, tenant
     )
     return {"ok": True, "aksi": aksi}
 
@@ -616,7 +634,8 @@ def daftar_aksi(
     user=Depends(pengguna_sekarang),
 ):
     email = None if user["role"] == "admin" else user["email"]
-    baris = repository.daftar_action_requests(status, email)
+    tenant = _tenant(user)
+    baris = repository.daftar_action_requests(status, email, tenant)
     return {"ok": True, "jumlah": len(baris), "aksi": baris}
 
 
@@ -627,7 +646,7 @@ def notifikasi(user=Depends(pengguna_sekarang)):
     Ini bukan push notification. Klien memanggil endpoint ini berkala; tidak
     ada tabel baru, sehingga isinya selalu konsisten dengan tabel sumber.
     """
-    data = repository.notifikasi(user["email"], user["role"])
+    data = repository.notifikasi(user["email"], user["role"], _tenant(user))
     return {
         "ok": True,
         "jumlah": {
@@ -673,6 +692,7 @@ def intake_lead(
         "tidak_minat": {"target_id": "lead-disengaged", "contoh": "Tidak minat"},
     }
 
+    tenant = _tenant(user)
     payload_info = payload_map.get(label, payload_map["follow_up"])
     action_type = payload_info.get("action_type", "follow_up")
     default_payload = payload_info.get("payload", {})
@@ -687,7 +707,7 @@ def intake_lead(
 
     # 4. Buat action_request
     aksi = repository.buat_action_request(
-        user["email"], action_type, default_payload, f"Lead intake: {label}"
+        user["email"], action_type, default_payload, f"Lead intake: {label}", tenant
     )
 
     return {
@@ -700,8 +720,11 @@ def intake_lead(
 
 
 def _putuskan(action_id, decision, body, user):
+    tenant = _tenant(user)
     try:
-        hasil = repository.putuskan_action_request(action_id, decision, user, body.note)
+        hasil = repository.putuskan_action_request(
+            action_id, decision, user, body.note, tenant
+        )
     except ValueError as exc:
         pesan = str(exc)
         if "pending" in pesan:
@@ -764,7 +787,8 @@ def eksekusi_aksi(action_id: int, user=Depends(hanya_admin)):
 
 @app.get("/actions/{action_id}")
 def detail_aksi(action_id: int, user=Depends(pengguna_sekarang)):
-    aksi = repository.ambil_action_request(action_id)
+    tenant = _tenant(user)
+    aksi = repository.ambil_action_request(action_id, tenant)
     if not aksi:
         raise HTTPException(status_code=404, detail="Aksi tidak ditemukan.")
     if not _boleh_melihat_aksi(aksi, user):

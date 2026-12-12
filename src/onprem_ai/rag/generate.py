@@ -341,6 +341,7 @@ def alirkan_llm(
     *,
     pengguna=None,
     channel="api-stream",
+    tenant_id=None,
 ):
     """Generator event untuk SSE: meta -> delta* -> selesai.
 
@@ -351,7 +352,8 @@ def alirkan_llm(
     mulai = time.perf_counter()
     tier = acl.validasi_tier(user_tier or acl.PUBLIC)
     pertanyaan = (pertanyaan or "").strip()
-    tenant = (pengguna or {}).get("tenant_id") or acl.DEFAULT_TENANT
+    tenant = tenant_id or (pengguna or {}).get("tenant_id") or acl.DEFAULT_TENANT
+    acl.validasi_tenant(tenant)
 
     alasan = acl.periksa_input(pertanyaan)
     if alasan:

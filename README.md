@@ -9,7 +9,7 @@ On-Prem AI is a fully self-contained document assistant running entirely on-prem
 | Python | 3.12+ (diuji di 3.14.7, Windows) |
 | Database | PostgreSQL 15+ |
 | Lisensi | MIT |
-| Status | Pilot internal; belum ada deployment produksi multi-tenant |
+| Status | Pilot internal; isolasi multi-tenant logis ada, deployment produksi belum |
 
 [![CI](https://github.com/erikrizkialdianto-max/onprem-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/erikrizkialdianto-max/onprem-ai/actions/workflows/ci.yml)
 
@@ -26,14 +26,6 @@ pengguna.
 - **Tanpa GPU.** Embedding statis 256 dimensi + TF-IDF; cukup CPU.
 - **Bisa diaudit.** Setiap pertanyaan tercatat: siapa, kapan, hasil apa, alasan
   apa, berapa lama.
-
-| | |
-|---|---|
-| Versi | 0.10.0 |
-| Python | 3.12+ (diuji di 3.14.7, Windows) |
-| Database | PostgreSQL 15+ |
-| Lisensi | MIT |
-| Status | Pilot internal; belum ada deployment produksi multi-tenant |
 
 ![Demo nyata dari server lokal: akun publik ditolak, admin dijawab, lalu alur kepatuhan menolak persetujuan sendiri](docs/assets/demo-flow.gif)
 
@@ -265,6 +257,40 @@ curl -s -X POST http://127.0.0.1:8788/ask \
 ```
 
 Referensi lengkap (skema request/response, kode error): [docs/API.md](docs/API.md).
+
+---
+
+## Multi-tenant (isolasi logis)
+
+Satu deployment dapat melayani beberapa tenant. Isolasinya **logis**, bukan
+fisik: semua tenant memakai PostgreSQL dan koleksi Qdrant yang sama, tetapi
+setiap query difilter `tenant_id`.
+
+- Tenant diturunkan dari **akun yang terautentikasi**, bukan dari header atau
+  body. Tidak ada `X-Tenant-Id`; mengganti tenant berarti login dengan akun
+  tenant lain.
+- Tabel `document` memakai primary key gabungan `(tenant_id, source_file)`,
+  jadi nama file yang sama boleh ada di dua tenant dengan tier berbeda.
+  Constraint unik nomor penawaran, slot jadwal, dan idempotency outbound juga
+  per tenant.
+- Payload Qdrant menyimpan `tenant_id` dan filter itu ikut di query, sebelum
+  skor dihitung. Audit, deviasi, persetujuan, dan aksi ikut terscope tenant.
+- Dokumen tenant non-default dibaca dari `data/docs/tenants/<tenant>/`;
+  tenant `default` tetap membaca `data/docs`.
+
+```powershell
+# buat akun pada tenant tertentu
+python -m onprem_ai user create --email staf@tenant-a.local --role restricted --tenant tenant-a
+
+# bangun index tenant itu (Qdrant server)
+python -m onprem_ai ingest --tenant tenant-a --qdrant --paksa
+```
+
+Batas jujur: ini bukan SaaS multi-tenant yang teruji produksi. Belum ada
+enkripsi per tenant, kuota penyimpanan per tenant, atau uji beban lintas
+tenant. Yang sudah diuji otomatis adalah isolasi peta tier dan payload Qdrant
+(`tests/test_tenant.py`); kebocoran lintas tenant pada PostgreSQL/Qdrant live
+belum punya suite end-to-end tersendiri.
 
 ---
 
@@ -552,7 +578,10 @@ Backup, migrasi, dan checklist rilis: [docs/OPERATIONS.md](docs/OPERATIONS.md).
    satu dokumen tidak memuat fakta yang ditanyakan, satu lagi skornya di bawah
    ambang retrieval. Perbaikan yang benar: model answerability/groundedness
    atau perluasan korpus, bukan menurunkan ambang secara membabi buta.
-2. **Belum ada multi-tenant.** Satu deployment = satu organisasi.
+2. **Multi-tenant masih isolasi logis.** `tenant_id` sudah ada di skema, ACL,
+   payload Qdrant, auth, dan audit, dan tenant berasal dari akun. Namun belum
+   ada enkripsi/kuota per tenant, belum diuji beban, dan belum ada deployment
+   produksi. Jangan menganggapnya setara pemisahan database fisik.
 3. **Qdrant lokal mengunci direktori** saat proses masih hidup - tutup proses
    sebelum rebuild.
 4. **Generator LLM lokal** (1.5B) belum layak interaktif: ~15 detik/pertanyaan
