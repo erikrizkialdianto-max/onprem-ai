@@ -1,12 +1,16 @@
 # Layanan pendukung lokal: Qdrant + PostgreSQL.
 #
-# Diuji otomatis di CI (job "Docker compose end-to-end"): compose dinyalakan,
-# migrasi + ingest dijalankan, seluruh tes dan smoke test lulus. Di mesin
-# pengembangan Windows ini Docker tidak terpasang, jadi verifikasi lokal belum
-# dilakukan.
+# Sebelum menjalankan:
+#   1. Salin .env.example menjadi .env.
+#   2. Ganti POSTGRES_PASSWORD dan QDRANT_API_KEY dengan secret acak.
+#   3. Pastikan password pada DATABASE_URL sama dengan POSTGRES_PASSWORD.
+#
+# Port layanan hanya di-bind ke localhost secara default. Jangan ubah menjadi
+# 0.0.0.0 kecuali sudah menyiapkan firewall, TLS, dan kontrol akses jaringan.
+#
 # Validasi dulu:  docker compose config
 # Jalankan      :  docker compose up -d
-# Qdrant        :  http://localhost:6333/dashboard
+# Qdrant        :  http://127.0.0.1:6333/dashboard
 # Hentikan      :  docker compose down
 #
 # Tanpa Docker, aplikasi tetap jalan: QdrantClient(path=...) memakai
@@ -18,30 +22,30 @@ services:
     container_name: onprem-ai-db
     restart: unless-stopped
     environment:
-      POSTGRES_USER: onprem
-      POSTGRES_PASSWORD: onprem
-      POSTGRES_DB: onprem_ai
+      POSTGRES_USER: ${POSTGRES_USER:-onprem}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-onprem_ai}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_BIND_ADDRESS:-127.0.0.1}:5432:5432"
     volumes:
       - ./pgdata-docker:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U onprem -d onprem_ai"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-onprem} -d ${POSTGRES_DB:-onprem_ai}"]
       interval: 5s
       timeout: 5s
       retries: 10
 
   qdrant:
-    # Untuk produksi, pin versi (mis. qdrant/qdrant:v1.15.0) lalu uji ulang
-    # scripts/eval_qdrant.py.
-    image: qdrant/qdrant:latest
+    image: qdrant/qdrant:v1.15.0
     container_name: onprem-ai-qdrant
     restart: unless-stopped
-    ports:
-      - "6333:6333"   # REST + dashboard
-      - "6334:6334"   # gRPC
-    volumes:
-      - ./qdrant_data:/qdrant/storage
     environment:
+      # Wajib autentikasi API; aplikasi memakai nilai yang sama via QDRANT_API_KEY.
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?Set QDRANT_API_KEY in .env}
       # Jangan aktifkan telemetri: semua harus lokal.
       QDRANT__TELEMETRY_DISABLED: "true"
+    ports:
+      - "${QDRANT_BIND_ADDRESS:-127.0.0.1}:6333:6333"   # REST + dashboard
+      - "${QDRANT_BIND_ADDRESS:-127.0.0.1}:6334:6334"   # gRPC
+    volumes:
+      - ./qdrant_data:/qdrant/storage
