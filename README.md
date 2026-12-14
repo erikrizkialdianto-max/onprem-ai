@@ -201,11 +201,22 @@ powershell -ExecutionPolicy Bypass -File scripts/dev_up.ps1 -RebuildQdrant
 
 ### Docker
 
-`docker-compose.yml` menyediakan Qdrant dan PostgreSQL. Konfigurasi ini
-**diuji otomatis di CI**: job `Docker compose end-to-end` menyalakan kedua
-layanan, menjalankan migrasi, membuat akun uji, mengisi Qdrant, melatih model
-klasifikasi, menjalankan seluruh tes, lalu `scripts/smoke_api.py` (33/33). Run
-terakhir: semua job hijau. Di mesin pengembangan Windows ini Docker tidak
+`docker-compose.yml` menyediakan Qdrant dan PostgreSQL. Sebelum pertama kali
+menjalankan, salin `.env.example` menjadi `.env`, lalu ganti
+`POSTGRES_PASSWORD` dan `QDRANT_API_KEY` dengan secret acak yang kuat.
+Password di `DATABASE_URL` harus sama dengan `POSTGRES_PASSWORD`. Jangan
+commit file `.env`. Kedua layanan hanya membuka port ke `127.0.0.1` secara
+default; jangan ubah bind address ke jaringan publik tanpa firewall, TLS, dan
+kontrol akses yang sesuai.
+
+Jalankan `docker compose config` untuk memvalidasi konfigurasi, lalu
+`docker compose up -d`. Qdrant kini mewajibkan API key; aplikasi memakai
+nilai `QDRANT_API_KEY` yang sama.
+
+Konfigurasi ini **diuji otomatis di CI**: job `Docker compose end-to-end`
+menyalakan kedua layanan, menjalankan migrasi, membuat akun uji, mengisi
+Qdrant, melatih model klasifikasi, menjalankan seluruh tes, lalu
+`scripts/smoke_api.py`. Di mesin pengembangan Windows ini Docker tidak
 terpasang, jadi verifikasi lokal belum dilakukan — jangan menganggapnya sudah
 teruji di mesin Anda hanya karena CI hijau.
 
