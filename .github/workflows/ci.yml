@@ -113,7 +113,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      DATABASE_URL: postgresql://onprem:onprem@127.0.0.1:5432/onprem_ai
+      POSTGRES_USER: onprem
+      POSTGRES_PASSWORD: ci-local-value
+      POSTGRES_DB: onprem_ai
+      POSTGRES_BIND_ADDRESS: 127.0.0.1
+      QDRANT_API_KEY: ci-qdrant-local-value
+      QDRANT_BIND_ADDRESS: 127.0.0.1
+      DATABASE_URL: postgresql://onprem:ci-local-value@127.0.0.1:5432/onprem_ai
       QDRANT_URL: http://127.0.0.1:6333
     steps:
       - uses: actions/checkout@v7
