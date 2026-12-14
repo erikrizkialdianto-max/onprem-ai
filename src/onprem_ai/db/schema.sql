@@ -2,15 +2,42 @@
 -- Idempoten: aman dijalankan berulang.
 
 CREATE TABLE IF NOT EXISTS document (
-    source_file    TEXT PRIMARY KEY,
+    source_file    TEXT NOT NULL,
     title          TEXT NOT NULL,
     access_tier    TEXT NOT NULL CHECK (access_tier IN ('public', 'restricted')),
     owner          TEXT NOT NULL,
     classification TEXT NOT NULL,
     tenant_id      TEXT NOT NULL DEFAULT 'default',
     valid_until    DATE,
-    updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id, source_file)
 );
+
+-- Upgrade instalasi lama yang masih memakai PRIMARY KEY (source_file).
+-- Aman dijalankan berulang: tabel baru sudah memakai kunci gabungan,
+-- sedangkan data lama otomatis berada pada tenant 'default'.
+DO $
+DECLARE
+    pk_name TEXT;
+    pk_definition TEXT;
+BEGIN
+    SELECT conname, pg_get_constraintdef(oid)
+      INTO pk_name, pk_definition
+      FROM pg_constraint
+     WHERE conrelid = 'document'::regclass
+       AND contype = 'p';
+
+    IF pk_name IS NOT NULL
+       AND pk_definition <> 'PRIMARY KEY (tenant_id, source_file)' THEN
+        EXECUTE format('ALTER TABLE document DROP CONSTRAINT %I', pk_name);
+        pk_name := NULL;
+    END IF;
+
+    IF pk_name IS NULL THEN
+        ALTER TABLE document
+            ADD CONSTRAINT document_pkey PRIMARY KEY (tenant_id, source_file);
+    END IF;
+END $;
 
 -- Riwayat perubahan tier dokumen. Sengaja terpisah dari audit_event karena
 -- outcome audit_event dibatasi ke answered/not_found/blocked.
