@@ -74,9 +74,7 @@ def test_parafrase_percakapan_mengambil_data_diterima():
 def test_bahasa_percakapan_nolak_dan_cek_ulang_diterima():
     konteks = "Toko yang menolak penawaran dapat ditinjau ulang setelah tiga bulan."
     assert (
-        a.periksa(
-            "Toko yang nolak ditawari, kapan boleh dicek lagi?", [konteks]
-        )
+        a.periksa("Toko yang nolak ditawari, kapan boleh dicek lagi?", [konteks])
         is None
     )
 
@@ -84,10 +82,7 @@ def test_bahasa_percakapan_nolak_dan_cek_ulang_diterima():
 def test_parafrase_backup_restore_diterima():
     konteks = "Backup wajib diuji restore sebulan sekali."
     assert (
-        a.periksa(
-            "Seberapa sering backup perlu dicoba dipulihkan?", [konteks]
-        )
-        is None
+        a.periksa("Seberapa sering backup perlu dicoba dipulihkan?", [konteks]) is None
     )
 
 
