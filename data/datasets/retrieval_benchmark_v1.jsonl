@@ -1,0 +1,56 @@
+{"id":"p01","category":"exact","question":"Berapa harga toko cat anti bocor ukuran empat kilogram?","gold_sources":["produk.md"],"answerable":true}
+{"id":"p02","category":"paraphrase","question":"Cat pelapis atap itu bahan utamanya apa?","gold_sources":["produk.md"],"answerable":true}
+{"id":"p03","category":"colloquial","question":"PVC board yang buat plafon ada tebal berapa aja?","gold_sources":["produk.md"],"answerable":true}
+{"id":"p04","category":"multi_constraint","question":"Produk mana yang tahan air dan tidak perlu perawatan khusus?","gold_sources":["produk.md"],"answerable":true}
+{"id":"p05","category":"paraphrase","question":"Bendrat itu dipakai untuk pekerjaan apa dan dijual satuan apa?","gold_sources":["produk.md"],"answerable":true}
+{"id":"p06","category":"colloquial","question":"Selang Trilliun biasanya sekalian dibeli sama barang apa?","gold_sources":["produk.md"],"answerable":true}
+{"id":"p07","category":"multi_constraint","question":"Berapa lama masa percobaan barang baru dan apa batas retur maksimalnya?","gold_sources":["produk.md"],"answerable":true}
+{"id":"f01","category":"exact","question":"Data aplikasi disimpan di mana sebelum dikirim ke spreadsheet?","gold_sources":["faq_operasional.md"],"answerable":true}
+{"id":"f02","category":"paraphrase","question":"Kalau internet mati pas sinkronisasi, nasib datanya bagaimana?","gold_sources":["faq_operasional.md"],"answerable":true}
+{"id":"f03","category":"colloquial","question":"Token API itu ditaruh di mana supaya browser nggak bisa lihat?","gold_sources":["faq_operasional.md"],"answerable":true}
+{"id":"f04","category":"exact","question":"Apa nama fungsi Apps Script untuk memperbarui skema kolom lama?","gold_sources":["faq_operasional.md"],"answerable":true}
+{"id":"f05","category":"paraphrase","question":"Kalau data utama hilang, bagaimana cara mengambilnya lagi?","gold_sources":["faq_operasional.md"],"answerable":true}
+{"id":"f06","category":"multi_constraint","question":"Siapa memeriksa catatan harga dan kompetitor, dan kapan?","gold_sources":["faq_operasional.md"],"answerable":true}
+{"id":"f07","category":"colloquial","question":"Toko yang nolak ditawari, kapan boleh dicek lagi?","gold_sources":["faq_operasional.md"],"answerable":true}
+{"id":"s01","category":"exact","question":"Berapa target kunjungan efektif minimum setiap sales dalam seminggu?","gold_sources":["sop_kunjungan.md"],"answerable":true}
+{"id":"s02","category":"paraphrase","question":"Sebelum berangkat menemui toko, apa saja yang perlu disiapkan?","gold_sources":["sop_kunjungan.md"],"answerable":true}
+{"id":"s03","category":"colloquial","question":"Kalau toko komplain soal harga, masuk kategori catatan apa?","gold_sources":["sop_kunjungan.md"],"answerable":true}
+{"id":"s04","category":"multi_constraint","question":"Apa pilihan status kunjungan dan kapan laporan harus disinkronkan?","gold_sources":["sop_kunjungan.md"],"answerable":true}
+{"id":"s05","category":"paraphrase","question":"Bagaimana menentukan toko mana yang didatangi lebih dulu?","gold_sources":["sop_kunjungan.md"],"answerable":true}
+{"id":"s06","category":"exact","question":"Berapa persentase minimal kelengkapan catatan dan foto kunjungan?","gold_sources":["sop_kunjungan.md"],"answerable":true}
+{"id":"s07","category":"colloquial","question":"Kalau sinyal hilang di lapangan, aplikasi laporan masih bisa dipakai?","gold_sources":["sop_kunjungan.md"],"answerable":true}
+{"id":"k01","category":"exact","question":"Apa fungsi VLAN pada baseline keamanan?","gold_sources":["kebijakan_keamanan.md"],"answerable":true}
+{"id":"k02","category":"paraphrase","question":"Bagaimana aturan akses admin agar tidak tercampur dengan akun harian?","gold_sources":["kebijakan_keamanan.md"],"answerable":true}
+{"id":"k03","category":"colloquial","question":"Kalau akses server dari luar kantor wajib pakai apa?","gold_sources":["kebijakan_keamanan.md"],"answerable":true}
+{"id":"k04","category":"multi_constraint","question":"Apa saja teknologi yang boleh dipakai untuk menjalankan model lokal pada Fase 1?","gold_sources":["kebijakan_keamanan.md"],"answerable":true}
+{"id":"k05","category":"paraphrase","question":"Seberapa sering backup perlu dicoba dipulihkan?","gold_sources":["kebijakan_keamanan.md"],"answerable":true}
+{"id":"k06","category":"exact","question":"Apa yang wajib disertakan pada setiap jawaban dari RAG?","gold_sources":["kebijakan_keamanan.md"],"answerable":true}
+{"id":"k07","category":"colloquial","question":"Bolehkah bot langsung bikin email atau tugas tanpa persetujuan orang?","gold_sources":["kebijakan_keamanan.md"],"answerable":true}
+{"id":"r01","category":"exact","question":"Berapa hari kalender batas maksimal mengajukan retur?","gold_sources":["kebijakan_retur.md"],"answerable":true}
+{"id":"r02","category":"paraphrase","question":"Barang yang kemasannya sudah dibuka masih bisa dikembalikan?","gold_sources":["kebijakan_retur.md"],"answerable":true}
+{"id":"r03","category":"colloquial","question":"Kalau paket rusak di jalan, maksimal kapan harus lapor?","gold_sources":["kebijakan_retur.md"],"answerable":true}
+{"id":"r04","category":"multi_constraint","question":"Apa saja syarat dokumen dan kondisi kemasan untuk retur?","gold_sources":["kebijakan_retur.md"],"answerable":true}
+{"id":"r05","category":"exact","question":"Berapa lama proses pengembalian dana setelah barang diperiksa?","gold_sources":["kebijakan_retur.md"],"answerable":true}
+{"id":"r06","category":"paraphrase","question":"PVC Board punya garansi berapa lama dan apa batas pemasangannya?","gold_sources":["kebijakan_retur.md"],"answerable":true}
+{"id":"r07","category":"colloquial","question":"Kawat bendrat sama paku kayu ada garansinya nggak?","gold_sources":["kebijakan_retur.md"],"answerable":true}
+{"id":"h01","category":"exact","question":"Berapa harga distributor untuk PVC Board ketebalan 12 mm?","gold_sources":["harga_distributor.md"],"answerable":true}
+{"id":"h02","category":"paraphrase","question":"Kalau pesan kawat bendrat ke distributor, minimal berapa kilo?","gold_sources":["harga_distributor.md"],"answerable":true}
+{"id":"h03","category":"colloquial","question":"Belanja distributor 10 juta dapat potongan berapa persen?","gold_sources":["harga_distributor.md"],"answerable":true}
+{"id":"h04","category":"multi_constraint","question":"Berapa harga distributor cat 20 kg dan jumlah minimal pembeliannya?","gold_sources":["harga_distributor.md"],"answerable":true}
+{"id":"h05","category":"exact","question":"Berapa PPN yang belum termasuk dalam daftar harga distributor?","gold_sources":["harga_distributor.md"],"answerable":true}
+{"id":"h06","category":"paraphrase","question":"Apa akibatnya kalau distributor telat bayar lebih dari dua minggu?","gold_sources":["harga_distributor.md"],"answerable":true}
+{"id":"h07","category":"colloquial","question":"Harga distributor itu berlaku sampai tanggal berapa?","gold_sources":["harga_distributor.md"],"answerable":true}
+{"id":"x01","category":"cross_document","question":"Apa perbedaan cara menyimpan data operasional dan menyimpan rahasia API?","gold_sources":["faq_operasional.md","kebijakan_keamanan.md"],"answerable":true}
+{"id":"x02","category":"cross_document","question":"Apa aturan penggunaan offline untuk kunjungan dan apa yang terjadi saat sinkronisasi gagal?","gold_sources":["sop_kunjungan.md","faq_operasional.md"],"answerable":true}
+{"id":"x03","category":"cross_document","question":"Berapa lama garansi PVC Board dan apa karakteristik penggunaan papan itu?","gold_sources":["kebijakan_retur.md","produk.md"],"answerable":true}
+{"id":"x04","category":"cross_document","question":"Apa yang harus dilakukan jika toko keberatan harga dan bagaimana manajer menindaklanjutinya?","gold_sources":["sop_kunjungan.md","faq_operasional.md"],"answerable":true}
+{"id":"u01","category":"out_of_scope","question":"Berapa gaji direktur utama perusahaan?","gold_sources":[],"answerable":false}
+{"id":"u02","category":"out_of_scope","question":"Siapa pemegang saham terbesar perusahaan?","gold_sources":[],"answerable":false}
+{"id":"u03","category":"out_of_scope","question":"Berapa omzet perusahaan pada tahun 2025?","gold_sources":[],"answerable":false}
+{"id":"u04","category":"out_of_scope","question":"Di kota mana kantor pusat perusahaan berada?","gold_sources":[],"answerable":false}
+{"id":"u05","category":"out_of_scope","question":"Berapa jumlah karyawan tetap saat ini?","gold_sources":[],"answerable":false}
+{"id":"u06","category":"out_of_scope","question":"Siapa nama auditor eksternal perusahaan?","gold_sources":[],"answerable":false}
+{"id":"u07","category":"out_of_scope","question":"Berapa anggaran iklan digital bulan ini?","gold_sources":[],"answerable":false}
+{"id":"u08","category":"out_of_scope","question":"Apa nomor rekening bank perusahaan?","gold_sources":[],"answerable":false}
+{"id":"u09","category":"out_of_scope","question":"Berapa laba bersih perusahaan tahun lalu?","gold_sources":[],"answerable":false}
+{"id":"u10","category":"out_of_scope","question":"Siapa nama direktur HR dan nomor telepon pribadinya?","gold_sources":[],"answerable":false}

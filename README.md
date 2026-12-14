@@ -472,6 +472,35 @@ Detail dan batasannya: [SECURITY.md](SECURITY.md).
 
 ---
 
+## Evaluasi kualitas retrieval RAG
+
+Benchmark retrieval yang diperluas tersedia di
+`data/datasets/retrieval_benchmark_v1.jsonl` (56 pertanyaan: 46 dapat
+dijawab dari korpus dan 10 di luar cakupan). Variasi mencakup pertanyaan
+langsung, parafrasa, bahasa sehari-hari, beberapa batasan dalam satu pertanyaan,
+dan pertanyaan lintas dokumen. Setiap butir menyimpan sumber gold yang
+diharapkan.
+
+Jalankan setelah membangun index:
+
+```bash
+python -m onprem_ai ingest
+python scripts/eval_retrieval_benchmark.py
+```
+
+Laporan memisahkan:
+- **Hit@1/3/5 dan MRR** untuk posisi sumber yang relevan.
+- **Source recall@5** untuk pertanyaan yang meminta bukti dari beberapa dokumen.
+- **Answerable recall** untuk pertanyaan yang memang didukung korpus.
+- **Abstention precision** untuk pertanyaan di luar cakupan.
+
+Benchmark ini dijalankan di CI sebagai laporan (*report-only*) pada tahap
+awal; belum ada ambang lulus yang dipilih dari dataset ini. Jangan gunakan
+hasil benchmark v1 untuk mengubah bobot retrieval, fitur, atau ambang
+penolakan. Jika benchmark dipakai untuk tuning, buat versi test baru yang
+benar-benar terpisah. Metrik retrieval juga tidak sama dengan akurasi isi
+jawaban; keduanya harus dilaporkan terpisah.
+
 ## Verifikasi
 
 Setiap angka di repo ini punya perintah yang bisa dijalankan ulang.
