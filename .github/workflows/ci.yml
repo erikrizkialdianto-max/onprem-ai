@@ -102,6 +102,9 @@ jobs:
       - name: Set uji bersih (tanpa tuning)
         run: python scripts/eval_bersih.py
 
+      - name: Benchmark retrieval beragam (report-only)
+        run: python scripts/eval_retrieval_benchmark.py
+
       - name: Answerability (set pengembangan)
         run: python scripts/eval_answerability_dev.py
 
