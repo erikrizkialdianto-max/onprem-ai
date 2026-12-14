@@ -281,10 +281,11 @@ _FRASA = (
 )
 
 _AMBANG_CAKUPAN = 0.6
-# Pertanyaan tanpa tipe jawaban tegas (prosedur, definisi) tidak punya bukti
-# terstruktur untuk diperiksa. Ambangnya lebih longgar, sisanya diserahkan ke
-# skor retrieval; pertanyaan bertipe tetap 0.6.
-_AMBANG_CAKUPAN_UMUM = 0.4
+# Pertanyaan tanpa tipe jawaban tegas tetap harus memiliki bukti entitas yang
+# cukup. Ambang 0.4 terlalu permisif: satu kata umum yang kebetulan cocok dapat
+# membuat pertanyaan di luar cakupan lolos. Parafrasa yang dikenal ditangani
+# secara eksplisit oleh _SINONIM, bukan dengan melonggarkan cakupan global.
+_AMBANG_CAKUPAN_UMUM = 0.6
 
 # Sinonim domain yang sengaja sedikit dan diukur, bukan kamus luas.
 _SINONIM = {
@@ -294,6 +295,27 @@ _SINONIM = {
     "survei": ("kunjungan",),
     "izin": ("persetujuan", "setuju"),
     "eceran": ("toko",),
+    # Parafrasa percakapan yang muncul pada evaluasi retrieval; pemetaan tetap
+    # sempit agar tidak mengubah kata umum menjadi bukti domain yang palsu.
+    "mengambil": ("tarik", "pulihkan"),
+    "mengambilnya": ("tarik", "pulihkan"),
+    "nolak": ("menolak", "ditolak"),
+    "nolaknya": ("menolak", "ditolak"),
+    "dicek": ("tinjau", "periksa", "ditinjau"),
+    "sinyal": ("koneksi", "internet"),
+    "hilang": ("terputus",),
+    "dicoba": ("uji", "menguji"),
+    "dipulihkan": ("restore", "pulihkan", "uji"),
+    "backup": ("cadangan",),
+    "bikin": ("buat", "membuat", "menyusun"),
+    "tugas": ("aksi", "tindak lanjut"),
+    "orang": ("manusia",),
+    "pesan": ("order", "pemesanan"),
+    "kilo": ("kg", "kilogram"),
+    "belanja": ("pembelian",),
+    "potongan": ("diskon",),
+    "telat": ("terlambat",),
+    "bayar": ("tagihan", "pembayaran"),
 }
 
 
