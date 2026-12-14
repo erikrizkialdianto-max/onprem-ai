@@ -495,7 +495,9 @@ def jenis_jawaban(pertanyaan: str) -> str | None:
     q = " ".join((pertanyaan or "").lower().split())
     if not q:
         return None
-    if re.search(r"\bberapa\b.*\b(?:persen|persentase)\b|\bpersentase\b", q):
+    if re.search(
+        r"\bberapa\b.*\b(?:persen|persentase|ppn)\b|\b(?:persentase|ppn)\b", q
+    ):
         return PERSEN
     if re.search(r"\bseberapa\s+sering\b", q):
         return DURASI
