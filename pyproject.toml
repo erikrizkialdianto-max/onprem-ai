@@ -27,7 +27,7 @@ classifiers = [
 dependencies = [
   "numpy==2.5.3",
   "pandas==3.0.6",
-  "scikit-learn==1.9.1",
+  "scikit-learn==1.10.0",
   "joblib==1.6.0",
   "pypdf==6.21.4",
   "fpdf2==2.9.0",
