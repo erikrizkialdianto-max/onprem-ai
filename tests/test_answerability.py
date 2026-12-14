@@ -61,7 +61,6 @@ def test_gelar_diikuti_nama_diterima():
     assert a.periksa("Siapa pemilik saham perusahaan ini?", [konteks]) is None
 
 
-
 def test_parafrase_percakapan_mengambil_data_diterima():
     konteks = "Jika data utama hilang, lakukan tarik data dari sumber utama."
     assert (
@@ -112,7 +111,10 @@ def test_parafrase_kilo_dan_potongan_diterima():
 
 
 def test_ppn_dikenali_sebagai_pertanyaan_persentase():
-    assert a.jenis_jawaban("Berapa PPN yang belum termasuk dalam daftar harga?") == a.PERSEN
+    assert (
+        a.jenis_jawaban("Berapa PPN yang belum termasuk dalam daftar harga?")
+        == a.PERSEN
+    )
     assert (
         a.periksa(
             "Berapa PPN yang belum termasuk dalam daftar harga distributor?",
