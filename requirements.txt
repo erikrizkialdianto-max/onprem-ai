@@ -18,7 +18,7 @@ mcp==2.3.0
 
 # API + database
 fastapi==0.165.2
-uvicorn==0.55.0
+uvicorn==0.56.0
 psycopg[binary]==3.3.9
 
 # Hanya untuk docs/learning (contoh computer vision), bukan runtime API.
