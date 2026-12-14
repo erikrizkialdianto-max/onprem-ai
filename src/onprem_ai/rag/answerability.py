@@ -243,10 +243,8 @@ _SATUAN_NORMAL = {"kilogram": "kg", "meter": "m"}
 
 _PRODUK = {"cat", "pvc", "kawat", "paku", "selang"}
 
-# Kata domain yang bobotnya lebih tinggi: salah satu saja hilang sudah
-# mengubah makna pertanyaan.
+# Kata domain inti yang bobotnya lebih tinggi dan wajib muncul di konteks.
 _ENTITAS = {
-    "distributor",
     "pembelian",
     "pengiriman",
     "administrator",
@@ -259,11 +257,14 @@ _ENTITAS = {
     "cat",
     "paku",
     "selang",
-    "vendor",
-    "toko",
-    "eceran",
-    "tempo",
 }
+
+# Kata kanal/konteks dagang. Bobotnya tinggi saat menghitung kecocokan, tetapi
+# tidak wajib muncul: "minimal order kawat bendrat ke distributor" tetap sah
+# dijawab dari baris tabel yang hanya memuat produk dan kuantitas. Kanal yang
+# mengubah harga ("harga distributor", "harga toko", "harga eceran") tetap
+# dijaga oleh _FRASA.
+_KATA_KANAL = {"distributor", "toko", "eceran", "vendor", "tempo"}
 
 _ENTITAS_KERAS = _ENTITAS - _PRODUK
 
@@ -281,9 +282,10 @@ _FRASA = (
 )
 
 _AMBANG_CAKUPAN = 0.6
-# Pertanyaan tanpa tipe jawaban tegas (prosedur, definisi) tidak punya bukti
-# terstruktur untuk diperiksa. Ambangnya lebih longgar, sisanya diserahkan ke
-# skor retrieval; pertanyaan bertipe tetap 0.6.
+# Pertanyaan tanpa tipe jawaban tegas tidak punya bukti terstruktur untuk
+# diperiksa, jadi ambangnya lebih longgar. Longgarnya tidak boleh membuat satu
+# kata umum yang kebetulan cocok meloloskan pertanyaan di luar cakupan; karena
+# itu `periksa` juga mewajibkan minimal dua token pertanyaan yang cocok.
 _AMBANG_CAKUPAN_UMUM = 0.4
 
 # Sinonim domain yang sengaja sedikit dan diukur, bukan kamus luas.
@@ -294,6 +296,27 @@ _SINONIM = {
     "survei": ("kunjungan",),
     "izin": ("persetujuan", "setuju"),
     "eceran": ("toko",),
+    # Parafrasa percakapan yang muncul pada evaluasi retrieval; pemetaan tetap
+    # sempit agar tidak mengubah kata umum menjadi bukti domain yang palsu.
+    "mengambil": ("tarik", "pulihkan"),
+    "mengambilnya": ("tarik", "pulihkan"),
+    "nolak": ("menolak", "ditolak"),
+    "nolaknya": ("menolak", "ditolak"),
+    "dicek": ("tinjau", "periksa", "ditinjau"),
+    "sinyal": ("koneksi", "internet"),
+    "hilang": ("terputus",),
+    "dicoba": ("uji", "menguji"),
+    "dipulihkan": ("restore", "pulihkan", "uji"),
+    "backup": ("cadangan",),
+    "bikin": ("buat", "membuat", "menyusun"),
+    "tugas": ("aksi", "tindak lanjut"),
+    "orang": ("manusia",),
+    "pesan": ("order", "pemesanan"),
+    "kilo": ("kg", "kilogram"),
+    "belanja": ("pembelian",),
+    "potongan": ("diskon",),
+    "telat": ("terlambat",),
+    "bayar": ("tagihan", "pembayaran"),
 }
 
 
@@ -392,7 +415,11 @@ def _cakupan(pertanyaan: str, teks: str) -> float:
     total = 0.0
     cocok = 0.0
     for t in tokens:
-        bobot = 2.0 if (t in _ENTITAS or t in _SATUAN or t.isdigit()) else 1.0
+        bobot = (
+            2.0
+            if (t in _ENTITAS or t in _KATA_KANAL or t in _SATUAN or t.isdigit())
+            else 1.0
+        )
         total += bobot
         if _cocok_teks(t, teks_kata):
             cocok += bobot
@@ -473,7 +500,9 @@ def jenis_jawaban(pertanyaan: str) -> str | None:
     q = " ".join((pertanyaan or "").lower().split())
     if not q:
         return None
-    if re.search(r"\bberapa\b.*\b(?:persen|persentase)\b|\bpersentase\b", q):
+    if re.search(
+        r"\bberapa\b.*\b(?:persen|persentase|ppn)\b|\b(?:persentase|ppn)\b", q
+    ):
         return PERSEN
     if re.search(r"\bseberapa\s+sering\b", q):
         return DURASI
@@ -548,12 +577,30 @@ def periksa(pertanyaan: str, konteks: list[str], judul: str = "") -> str | None:
     # maksimal untuk pembelian biasa" tidak boleh dijawab dari aturan uji
     # produk baru, karena kata "pembelian" tidak ada di sana.
     teks_kata = set(_token(f"{judul} {teks}"))
+    tokens_q = _token(pertanyaan)
     wajib = _ENTITAS_KERAS if tipe == UANG else _ENTITAS
-    hilang = [
-        t for t in _token(pertanyaan) if t in wajib and not _cocok_teks(t, teks_kata)
-    ]
+    hilang = [t for t in tokens_q if t in wajib and not _cocok_teks(t, teks_kata)]
     if hilang:
         return "kata kunci domain tidak ada di konteks: " + ", ".join(hilang)
+
+    # Kanal dagang ("distributor", "toko", ...) hanya wajib bila pertanyaan
+    # tidak punya entitas domain lain yang sudah terbukti ada di konteks.
+    # "Minimal order kawat bendrat ke distributor" tetap sah dijawab dari baris
+    # tabel yang menyebut produk dan kuantitas. Sebaliknya "repeat order
+    # minimal untuk distributor" tetap ditolak bila konteksnya hanya aturan
+    # repeat order produk baru tanpa menyebut distributor.
+    kanal_hilang = [
+        t for t in tokens_q if t in _KATA_KANAL and not _cocok_teks(t, teks_kata)
+    ]
+    if kanal_hilang:
+        entitas_lain = [
+            t
+            for t in tokens_q
+            if t not in _KATA_KANAL
+            and (t in _ENTITAS or any(s in _ENTITAS for s in _SINONIM.get(t, ())))
+        ]
+        if not any(_cocok_teks(t, teks_kata) for t in entitas_lain):
+            return "kata kunci domain tidak ada di konteks: " + ", ".join(kanal_hilang)
 
     if tipe == UANG:
         if _uang_untuk(pertanyaan, teks, judul):
@@ -572,6 +619,10 @@ def periksa(pertanyaan: str, konteks: list[str], judul: str = "") -> str | None:
     ambang = _AMBANG_CAKUPAN if tipe else _AMBANG_CAKUPAN_UMUM
     if cakupan < ambang:
         return f"kecocokan entitas rendah ({cakupan:.2f} < {ambang})"
+    if tipe is None:
+        cocok = [t for t in tokens_q if _cocok_teks(t, teks_kata)]
+        if len(tokens_q) >= 2 and len(cocok) < 2:
+            return "kecocokan entitas rendah (hanya satu kata umum cocok)"
 
     if tipe == PERSEN:
         segmen = [s for s in _segmen(teks) if _POLA_PERSEN.search(s)]

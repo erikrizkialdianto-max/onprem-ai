@@ -59,3 +59,67 @@ def test_nama_orang_asli_diterima():
 def test_gelar_diikuti_nama_diterima():
     konteks = "Persetujuan diberikan oleh Bapak Budi."
     assert a.periksa("Siapa pemilik saham perusahaan ini?", [konteks]) is None
+
+
+def test_parafrase_percakapan_mengambil_data_diterima():
+    konteks = "Jika data utama hilang, lakukan tarik data dari sumber utama."
+    assert (
+        a.periksa(
+            "Kalau data utama hilang, bagaimana cara mengambilnya lagi?", [konteks]
+        )
+        is None
+    )
+
+
+def test_bahasa_percakapan_nolak_dan_cek_ulang_diterima():
+    konteks = "Toko yang menolak penawaran dapat ditinjau ulang setelah tiga bulan."
+    assert (
+        a.periksa("Toko yang nolak ditawari, kapan boleh dicek lagi?", [konteks])
+        is None
+    )
+
+
+def test_parafrase_backup_restore_diterima():
+    konteks = "Backup wajib diuji restore sebulan sekali."
+    assert (
+        a.periksa("Seberapa sering backup perlu dicoba dipulihkan?", [konteks]) is None
+    )
+
+
+def test_parafrase_kilo_dan_potongan_diterima():
+    konteks = "Minimal order kawat bendrat adalah 100 kg."
+    assert (
+        a.periksa(
+            "Kalau pesan kawat bendrat ke distributor, minimal berapa kilo?",
+            [konteks],
+        )
+        is None
+    )
+    konteks_diskon = "Diskon 5 persen untuk pembelian minimal 10 juta."
+    assert (
+        a.periksa(
+            "Belanja distributor 10 juta dapat potongan berapa persen?",
+            [konteks_diskon],
+        )
+        is None
+    )
+
+
+def test_ppn_dikenali_sebagai_pertanyaan_persentase():
+    assert (
+        a.jenis_jawaban("Berapa PPN yang belum termasuk dalam daftar harga?")
+        == a.PERSEN
+    )
+    assert (
+        a.periksa(
+            "Berapa PPN yang belum termasuk dalam daftar harga distributor?",
+            ["PPN sebesar 11 persen belum termasuk dalam harga distributor."],
+        )
+        is None
+    )
+
+
+def test_cakupan_umum_tidak_lolos_hanya_dengan_satu_kata_umum():
+    konteks = "Harga distributor tetap berlaku sampai akhir bulan."
+    alasan = a.periksa("Berapa jumlah karyawan tetap saat ini?", [konteks])
+    assert alasan is not None
