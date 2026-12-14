@@ -23,12 +23,21 @@ import _bootstrap  # noqa: F401
 from onprem_ai.rag.acl import TANPA_ACL_EVAL
 from onprem_ai.rag.retrieval import jawab, retrieve  # noqa: E402
 
-DATASET = Path(__file__).resolve().parents[1] / "data" / "datasets" / "retrieval_benchmark_v1.jsonl"
+DATASET = (
+    Path(__file__).resolve().parents[1]
+    / "data"
+    / "datasets"
+    / "retrieval_benchmark_v1.jsonl"
+)
 K = 5
 
 
 def load_dataset():
-    rows = [json.loads(line) for line in DATASET.read_text(encoding="utf-8").splitlines() if line.strip()]
+    rows = [
+        json.loads(line)
+        for line in DATASET.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
     ids = [row["id"] for row in rows]
     if len(ids) != len(set(ids)):
         raise ValueError("ID benchmark duplikat")
@@ -73,7 +82,9 @@ def evaluate(rows):
         else:
             abstained = not accepted
             overall["abstention_precision"].append(float(abstained))
-            by_category[row["category"]]["abstention_precision"].append(float(abstained))
+            by_category[row["category"]]["abstention_precision"].append(
+                float(abstained)
+            )
             if not abstained:
                 failures.append((row["id"], row["question"], ranked_sources, accepted))
 
@@ -90,7 +101,9 @@ def report(rows, overall, by_category, failures):
     print("=" * 78)
     print("RAG RETRIEVAL BENCHMARK v1 — EVALUASI, BUKAN DATA TUNING")
     print("=" * 78)
-    print(f"Total pertanyaan : {len(rows)} ({answerable} answerable, {unanswerable} out-of-scope)")
+    print(
+        f"Total pertanyaan : {len(rows)} ({answerable} answerable, {unanswerable} out-of-scope)"
+    )
     print(f"Hit@1            : {pct(overall['hit1']):5.1f}%")
     print(f"Hit@3            : {pct(overall['hit3']):5.1f}%")
     print(f"Hit@5            : {pct(overall['hit5']):5.1f}%")
@@ -111,8 +124,10 @@ def report(rows, overall, by_category, failures):
                 f"jawab={pct(metrics['answerable_recall']):5.1f}%"
             )
         else:
-            print(f"{category:18s} n={len(metrics['abstention_precision']):2d} "
-                  f"abstain={pct(metrics['abstention_precision']):5.1f}%")
+            print(
+                f"{category:18s} n={len(metrics['abstention_precision']):2d} "
+                f"abstain={pct(metrics['abstention_precision']):5.1f}%"
+            )
     print("-" * 78)
     print(f"Kasus perlu ditinjau: {len(failures)}")
     for case_id, question, sources, accepted in failures:
