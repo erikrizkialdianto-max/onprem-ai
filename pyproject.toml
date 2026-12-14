@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "onprem-ai"
-version = "0.10.0"
+version = "0.11.0"
 description = "Asisten dokumen on-premise: RAG dengan ACL per tier, klasifikasi teks, PostgreSQL, MCP Server, dan Human-in-the-Loop Automation fitur webhook & outbound (PDF, .ics, HMAC)."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -30,18 +30,18 @@ dependencies = [
   "scikit-learn==1.9.1",
   "joblib==1.6.0",
   "pypdf==6.21.4",
-  "fpdf2>=2.9,<3",
+  "fpdf2==2.9.0",
   "model2vec==0.11.0",
   "qdrant-client==1.20.0",
-  "fastapi>=0.115",
-  "uvicorn>=0.30",
-  "psycopg[binary]>=3.2",
+  "fastapi==0.165.2",
+  "uvicorn==0.55.0",
+  "psycopg[binary]==3.3.9",
   # MCP 2.x: FastMCP diganti MCPServer (from mcp.server.mcpserver).
-  "mcp>=2.0,<3",
+  "mcp==2.3.0",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.9", "httpx>=0.27"]
+dev = ["pytest==9.2.0", "ruff==0.17.6", "httpx==0.29.0"]
 
 [project.urls]
 Homepage = "https://github.com/erikrizkialdianto-max/onprem-ai"
@@ -68,7 +68,7 @@ markers = [
 
 [tool.ruff]
 line-length = 88
-target-version = "py311"
+target-version = "py312"
 exclude = ["storage", "data", "docs/learning"]
 
 [tool.ruff.lint]

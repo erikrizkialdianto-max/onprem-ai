@@ -9,7 +9,7 @@ kebijakan akses.
 import time
 
 from onprem_ai import audit
-from onprem_ai.rag import acl, store
+from onprem_ai.rag import acl, answerability, store
 from onprem_ai.rag.retrieval import jawab
 
 PESAN_KOSONG = "Maaf, informasi tersebut tidak ditemukan di dokumen yang tersedia."
@@ -97,7 +97,17 @@ def ask(
         # Infrastruktur belum siap: jangan menyamar sebagai "tidak ditemukan".
         raise RuntimeError(str(exc)) from exc
 
-    hasil.pop("konteks", None)
+    konteks = hasil.pop("konteks", []) or []
+    alasan_sitasi = answerability.verifikasi_sitasi(hasil["jawaban"], konteks)
+    if alasan_sitasi and hasil["sitasi"]:
+        ditolak = _hasil(
+            tier,
+            answer=acl.PESAN_TOLAK,
+            citations=[],
+            score=hasil["skor_teratas"],
+            blocked=alasan_sitasi,
+        )
+        return selesai(ditolak, "not_found", alasan_sitasi)
 
     # Pertahanan berlapis: sitasi di luar tier adalah bug kebijakan, bukan
     # sesuatu yang boleh diteruskan.

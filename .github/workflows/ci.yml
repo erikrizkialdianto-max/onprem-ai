@@ -128,7 +128,12 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Validasi YAML compose
-        run: docker compose -f docker-compose.yml config --quiet
+        run: |
+          docker compose -f docker-compose.yml config --quiet
+          docker compose --profile full -f docker-compose.yml config --quiet
+
+      - name: Build image aplikasi
+        run: docker build -t onprem-ai:ci .
 
       - uses: actions/setup-python@v7
         with:

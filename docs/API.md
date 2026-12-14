@@ -311,13 +311,13 @@ karakter, jika tidak = **400**.
 
 ### GET /actions
 
-Query `status` (`pending`/`approved`/`rejected`). Non-admin hanya melihat aksi
-yang ia ajukan.
+Query `status` (`pending`/`approved`/`rejected`). Admin/approver melihat
+semua aksi tenant-nya; role lain hanya melihat aksi yang ia ajukan.
 
 ### GET /actions/{id}
 
-Mengembalikan aksi + `artefak` (`penawaran`, `jadwal`, `webhook`). Admin atau
-pemohon saja.
+Mengembalikan aksi + `artefak` (`penawaran`, `jadwal`, `webhook`). Admin,
+approver, atau pemohon saja.
 
 ### POST /leads/intake
 
@@ -350,13 +350,14 @@ Respons contoh:
     }
   },
   "contoh": "Penawaran produk",
-  "catatan": "Lead diklasifikasikan sebagai 'harga'. Aksi berstatus pending; admin lain harus menyetujui sebelum PDF/jadwal dibuat."
+  "catatan": "Lead diklasifikasikan sebagai 'harga'. Aksi berstatus pending; admin/approver lain harus menyetujui sebelum PDF/jadwal dibuat."
 }
 ```
 
 ### POST /actions/{id}/approve
 
-Body `{"note": "..."}`. Hanya admin lain. Untuk aksi outbound, respons memuat
+Body `{"note": "..."}`. Hanya admin/approver lain (bukan pemohon).
+Untuk aksi outbound, respons memuat
 `aksi.eksekusi`:
 
 ```json
@@ -387,12 +388,12 @@ membatalkan approval; alasannya disimpan di `execution_note`.
 
 ### POST /actions/{id}/reject
 
-Body `{"note": "..."}`. Hanya admin lain.
+Body `{"note": "..."}`. Hanya admin/approver lain (bukan pemohon).
 
 ### POST /actions/{id}/execute
 
-Admin. Retry manual untuk aksi outbound berstatus `approved` yang belum
-`executed_at`. Idempoten: artefak yang sudah ada tidak dibuat ulang.
+Admin/approver. Retry manual untuk aksi outbound berstatus `approved`
+yang belum `executed_at`. Idempoten: artefak yang sudah ada tidak dibuat ulang.
 
 ### GET /actions/{id}/penawaran
 

@@ -4,8 +4,8 @@
 
 | Versi | Didukung |
 |---|---|
-| 0.10.x | Ya |
-| < 0.10 | Tidak |
+| 0.11.x | Ya |
+| < 0.11 | Tidak |
 
 ## Melaporkan kerentanan
 
@@ -36,14 +36,16 @@ dokumen yang tidak boleh keluar dari mesin.
 | Token di klien MCP | Token terlihat oleh model/klien MCP | Token diverifikasi ulang ke tabel `session`; tier dari token; tool aksi hanya membuat `pending`, tidak mengeksekusi |
 | Webhook keluar (SSRF) | URL diarahkan ke metadata cloud/alamat internal | Origin wajib di `OUTBOUND_WEBHOOK_ALLOWLIST`; host yang resolve ke privat/loopback/link-local/reserved ditolak; redirect ditolak; default mati |
 | Webhook dipalsukan/diulang | Penerima menerima request palsu atau ganda | HMAC-SHA256 atas `<timestamp>.<body>`, header `X-Onprem-Signature`; idempotency key `aksi-<id>` unik |
-| Artefak penawaran | PDF berisi data pelanggan terbaca pihak lain | Disimpan di `OUTBOUND_DIR` (default `storage/outbound`), unduhan hanya admin/pemohon; atur ACL direktori |
+| Artefak penawaran | PDF berisi data pelanggan terbaca pihak lain | Disimpan di `OUTBOUND_DIR` (default `storage/outbound`), unduhan hanya admin/approver/pemohon; atur ACL direktori |
 | Eksekusi ganda | Klik setujui/retry menggandakan PDF, booking, atau webhook | `UNIQUE action_id` di ketiga tabel; `slot` unik; executor idempoten |
+| Persetujuan disalahgunakan | Approver menyetujui aksi sendiri / staf biasa mengeksekusi outbound | Role `approver` hanya untuk approve/reject/execute dan antrean tenant-nya; pemohon ditolak selalu; ubah tier dan audit global tetap khusus `admin` |
+| Rantai pasok Python | Dependensi berubah diam-diam / kerentanan transitive | `uv.lock` + `requirements.lock` berhash; CI memakai `--frozen`; workflow Security menjalankan CodeQL dan `pip-audit` |
 
 Di luar cakupan (belum ada):
 
 - SSO/OIDC, MFA, dan manajemen sesi lintas perangkat.
 - Enkripsi at-rest untuk PostgreSQL dan index retrieval.
-- Isolasi multi-tenant.
+- Isolasi multi-tenant fisik dan enkripsi per tenant (isolasi logis `tenant_id` sudah ada; lihat README).
 - Rotasi kunci enkripsi.
 - OAuth dan rate limit per agen untuk MCP; token MCP masih dipakai bersama
   oleh klien dan model.
@@ -55,7 +57,7 @@ Di luar cakupan (belum ada):
    internet.
 3. Jalankan sebagai user OS tanpa hak admin.
 4. Batasi akses file `.env` (ACL OS) dan jangan commit.
-5. Backup `pg_dump` terjadwal; uji restore, bukan hanya membuat dump.
+5. Backup `pg_dump` terjadwal (lihat `scripts/backup_postgres.ps1`); uji restore, bukan hanya membuat dump.
 6. Periksa `/audit` berkala untuk pola penolakan yang tidak wajar.
 7. Isi `OUTBOUND_WEBHOOK_ALLOWLIST` seperlunya dan simpan
    `OUTBOUND_WEBHOOK_SECRET` (minimal 16 karakter) hanya di environment/server,

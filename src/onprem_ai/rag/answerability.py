@@ -639,3 +639,41 @@ def periksa(pertanyaan: str, konteks: list[str], judul: str = "") -> str | None:
             return "konteks tidak memuat bukti durasi (angka atau batas waktu)"
         return None
     return None
+
+
+_POLA_ANGKA_JAWABAN = re.compile(r"\d+(?:[.,]\d+)?\s*(?:%|persen)?", re.I)
+
+
+def _normalisasi_angka(teks: str) -> str:
+    """Samakan format angka yang setara untuk perbandingan substring."""
+    hasil = (teks or "").lower()
+    hasil = re.sub(r"\s+(%|persen\b)", r"\1", hasil)
+    hasil = hasil.replace(".", "").replace(",", ".")
+    return re.sub(r"\s+", " ", hasil)
+
+
+def verifikasi_sitasi(jawaban: str, konteks: list[dict]) -> str | None:
+    """Pastikan angka material pada jawaban ekstraktif ada pada chunk tersitasi.
+
+    Verifier ini sengaja sempit: hanya angka yang dapat diverifikasi secara
+    deterministik. Jawaban tanpa angka (prosedur/definisi) lolos, sedangkan
+    angka yang tidak ditemukan pada heading/teks chunk tersitasi ditolak.
+    """
+    if not konteks:
+        return "tidak ada konteks tersitasi untuk diverifikasi"
+    bukti = _normalisasi_angka(
+        " ".join(
+            f"{chunk.get('heading') or ''} {chunk.get('text') or ''}"
+            for chunk in konteks
+        )
+    )
+    hilang = []
+    for angka in _POLA_ANGKA_JAWABAN.findall(jawaban or ""):
+        token = angka.strip()
+        if token and _normalisasi_angka(token) not in bukti:
+            hilang.append(token)
+    if hilang:
+        return "angka jawaban tidak ditemukan pada chunk tersitasi: " + ", ".join(
+            dict.fromkeys(hilang)
+        )
+    return None

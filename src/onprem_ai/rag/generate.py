@@ -308,6 +308,20 @@ def jawab_llm(
 
     sitasi = _susun_sitasi(hasil, tenant)
     skor = round(hasil[0]["skor"], 3)
+    alasan_sitasi = answerability.verifikasi_sitasi(teks, [h["chunk"] for h in hasil])
+    if alasan_sitasi:
+        _catat_audit(
+            pertanyaan,
+            pengguna,
+            channel,
+            "not_found",
+            alasan_sitasi,
+            sitasi,
+            skor,
+            mulai,
+            tenant,
+        )
+        return _tolak(mulai, alasan_sitasi)
     _catat_audit(
         pertanyaan, pengguna, channel, "answered", None, sitasi, skor, mulai, tenant
     )
@@ -444,6 +458,22 @@ def alirkan_llm(
             tenant,
         )
         yield {"event": "selesai", "data": _tolak(mulai)}
+        return
+
+    alasan_sitasi = answerability.verifikasi_sitasi(teks, [h["chunk"] for h in hasil])
+    if alasan_sitasi:
+        _catat_audit(
+            pertanyaan,
+            pengguna,
+            channel,
+            "not_found",
+            alasan_sitasi,
+            sitasi,
+            skor,
+            mulai,
+            tenant,
+        )
+        yield {"event": "selesai", "data": _tolak(mulai, alasan_sitasi)}
         return
 
     _catat_audit(

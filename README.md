@@ -5,7 +5,7 @@ On-Prem AI is a fully self-contained document assistant running entirely on-prem
 
 | | |
 |---|---|
-| Versi | 0.10.0 |
+| Versi | 0.11.0 |
 | Python | 3.12+ (diuji di 3.14.7, Windows) |
 | Database | PostgreSQL 15+ |
 | Lisensi | MIT |
@@ -66,8 +66,8 @@ tugas, bukan sekadar teks di dokumentasi.
 | Audit | Tabel `audit_event`: pertanyaan, role, hasil, alasan, sumber, skor, latensi |
 | Kepatuhan SOP | Aturan yang disepakati (`data/compliance/rules.json`), temuan bersitasi, status `compliant`/`violation`/`unclear` |
 | Tindak lanjut | Deviasi `open` → `acknowledged` → `resolved` + riwayat follow-up |
-| Persetujuan manusia | Aksi `pending` hanya bisa disetujui admin lain; `tutup_deviasi` dieksekusi dalam transaksi, aksi outbound dieksekusi setelah approval commit |
-| Aksi outbound | `buat_penawaran` (PDF), `jadwalkan_kunjungan` (slot unik + `.ics`), `kirim_webhook` (HMAC, allowlist); semua hanya setelah admin lain menyetujui |
+| Persetujuan manusia | Aksi `pending` hanya bisa disetujui admin/approver lain; `tutup_deviasi` dieksekusi dalam transaksi, aksi outbound dieksekusi setelah approval commit |
+| Aksi outbound | `buat_penawaran` (PDF), `jadwalkan_kunjungan` (slot unik + `.ics`), `kirim_webhook` (HMAC, allowlist); semua hanya setelah admin/approver lain menyetujui |
 | Inbox tindak lanjut | `GET /notifications`: deviasi terbuka, aksi menunggu, dan untuk admin: aksi yang perlu disetujui |
 | Klasifikasi teks | 5 label (`closing`, `follow_up`, `harga`, `kompetitor`, `tidak_minat`), TF-IDF + Logistic Regression |
 | Vector store | numpy (default, tanpa server) atau Qdrant (server/lokal) dengan paritas hasil |
@@ -201,17 +201,26 @@ powershell -ExecutionPolicy Bypass -File scripts/dev_up.ps1 -RebuildQdrant
 
 ### Docker
 
-`docker-compose.yml` menyediakan Qdrant dan PostgreSQL. Sebelum pertama kali
-menjalankan, salin `.env.example` menjadi `.env`, lalu ganti
-`POSTGRES_PASSWORD` dan `QDRANT_API_KEY` dengan secret acak yang kuat.
-Password di `DATABASE_URL` harus sama dengan `POSTGRES_PASSWORD`. Jangan
-commit file `.env`. Kedua layanan hanya membuka port ke `127.0.0.1` secara
-default; jangan ubah bind address ke jaringan publik tanpa firewall, TLS, dan
-kontrol akses yang sesuai.
+`docker-compose.yml` menyediakan Qdrant dan PostgreSQL. Profil `full`
+menjalankan API dari `Dockerfile` yang sama:
+
+```powershell
+docker compose --profile full up -d --build
+docker compose --profile full ps
+```
+
+Sebelum pertama kali menjalankan, salin `.env.example` menjadi `.env`, lalu
+ganti `POSTGRES_PASSWORD` dan `QDRANT_API_KEY` dengan secret acak yang kuat.
+Password di `DATABASE_URL` harus sama dengan `POSTGRES_PASSWORD` untuk mode
+host; pada profil `full`, API memakai URL internal Compose dan hanya password
+dari `.env` yang diperlukan. Jangan commit file `.env`. Kedua layanan hanya
+membuka port ke `127.0.0.1` secara default; jangan ubah bind address ke
+jaringan publik tanpa firewall, TLS, dan kontrol akses yang sesuai.
 
 Jalankan `docker compose config` untuk memvalidasi konfigurasi, lalu
 `docker compose up -d`. Qdrant kini mewajibkan API key; aplikasi memakai
-nilai `QDRANT_API_KEY` yang sama.
+nilai `QDRANT_API_KEY` yang sama. Dependensi runtime dikunci di `uv.lock`
+(79 paket) dan `requirements.lock` adalah hasil `uv export --frozen`.
 
 Konfigurasi ini **diuji otomatis di CI**: job `Docker compose end-to-end`
 menyalakan kedua layanan, menjalankan migrasi, membuat akun uji, mengisi
@@ -245,11 +254,11 @@ Semua endpoint selain `/health` dan `/auth/login` membutuhkan
 | GET | `/compliance/checks/{id}` | token | Detail temuan + laporan |
 | POST | `/deviations` | token | Buka deviasi dari satu temuan |
 | GET | `/deviations` | token | Daftar deviasi |
-| POST | `/deviations/{id}/tindak-lanjut` | pemilik/admin | Ubah status + catat follow-up |
+| POST | `/deviations/{id}/tindak-lanjut` | pemilik/admin/approver | Ubah status + catat follow-up |
 | POST | `/actions` | token | Usulkan aksi (status `pending`) |
 | GET | `/actions` | token | Daftar aksi |
-| POST | `/actions/{id}/approve` | admin | Setujui aksi (bukan pemohon) |
-| POST | `/actions/{id}/reject` | admin | Tolak aksi |
+| POST | `/actions/{id}/approve` | admin/approver | Setujui aksi (bukan pemohon) |
+| POST | `/actions/{id}/reject` | admin/approver | Tolak aksi (bukan pemohon) |
 | GET | `/notifications` | token | Inbox polling: deviasi saya, aksi saya, dan aksi yang menunggu persetujuan |
 
 Contoh:
@@ -394,7 +403,7 @@ propose_automated_action(
 status deviasi, dan pemilik/admin sebelum menulis antrean. Tiga tipe outbound
 (`buat_penawaran`, `jadwalkan_kunjungan`, `kirim_webhook`) menerima `payload`
 dan divalidasi dengan aturan yang sama seperti API. Aksi tidak pernah dieksekusi
-oleh tool ini; admin lain harus menyetujuinya lewat
+oleh tool ini; admin/approver lain harus menyetujuinya lewat
 `POST /actions/{id}/approve` (pemohon tidak boleh menyetujui aksinya sendiri).
 
 Batas jujur: belum ada OAuth; autentikasi tetap token sesi. Rate limit per token
@@ -417,7 +426,7 @@ sampai admin **lain** menyetujui; tidak ada auto-send.
 | `jadwalkan_kunjungan` | slot unik `appointment.mulai` + `.ics` RFC 5545 | `GET /actions/{id}/jadwal` |
 | `kirim_webhook` | POST JSON HMAC-SHA256 dengan idempotency key | `outbound_delivery` (`sent`/`failed`, `attempts`) |
 
-Contoh mengajukan penawaran (staf), lalu menyetujui (admin lain):
+Contoh mengajukan penawaran (staf), lalu menyetujui (approver/admin lain):
 
 ```bash
 curl -X POST http://127.0.0.1:8788/actions \
@@ -631,9 +640,10 @@ Backup, migrasi, dan checklist rilis: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 5. **Kepatuhan SOP masih rule-based.** Hanya pola yang disepakati yang
    diperiksa; parafrase baru bisa lolos. Aturan tanpa pola dikembalikan sebagai
    `unclear` untuk direview manusia, bukan dianggap patuh.
-6. **Approval baru untuk role `admin`.** Belum ada role approver terpisah.
-   Aksi di luar `tutup_deviasi` dan tiga aksi outbound masih hanya dicatat
-   sebagai antrean `pending`; belum ada eksekutor generik untuk tipe lain.
+6. **Aksi non-deterministik belum punya eksekutor generik.** Role terpisah
+   `approver` kini dapat menyetujui/menolak dan me-retry aksi outbound
+   tanpa hak admin sistem. Aksi di luar `tutup_deviasi` dan tiga aksi
+   outbound masih hanya dicatat sebagai antrean `pending`.
 7. **Rate limit login berbasis IP** dan disimpan di PostgreSQL. Hitungan
    bertahan setelah restart dan berlaku lintas worker, tetapi pengguna di balik
    NAT yang sama berbagi kuota.
@@ -645,7 +655,8 @@ Backup, migrasi, dan checklist rilis: [docs/OPERATIONS.md](docs/OPERATIONS.md).
    (bandingkan PostgreSQL vs payload Qdrant, lalu sinkronkan). Rebuild Qdrant
    kini memakai koleksi baru + pertukaran alias atomik, tetapi migrasi pertama
    dari koleksi nyata ke alias masih punya jeda singkat (sekali per deployment).
-   Worker ini belum dijadwalkan otomatis; jalankan lewat cron/CI.
+   Penjadwalan Windows tersedia di `scripts/install-maintenance-task.ps1`;
+   pada Linux gunakan cron/systemd yang menjalankan perintah yang sama.
 
 ---
 

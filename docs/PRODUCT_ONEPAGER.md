@@ -100,7 +100,7 @@ dicampur ke korpus contoh agar hasil evaluasi tetap dapat dibandingkan.
 | Paritas Qdrant | `python scripts/eval_qdrant.py` | 12/12 |
 | Rekonsiliasi tier | `python scripts/reconcile_tier.py` | drift tier + hash index; `--fix` menyinkronkan |
 | Klasifikasi NLP | `python scripts/eval_classification.py` | 84,4% akurasi; F1-macro 0,843 (5×5 CV) |
-| Unit + integrasi | `python -m pytest tests -q` | 146 lulus dengan PostgreSQL |
+| Unit + integrasi | `python -m pytest tests -q -m "not integration"` | 159 lulus tanpa database; integrasi dijalankan di CI |
 | API end-to-end | `python scripts/smoke_api.py` | 33/33 |
 | Kepatuhan & approval | `python -m pytest tests/test_compliance.py tests/test_approval.py -q` | semua lulus |
 | Streaming LLM | `python -m pytest tests/test_streaming.py -q` | 5 lulus (tanpa Ollama) |
@@ -133,7 +133,7 @@ Belum terukur, menunggu pilot:
 
 ## 7. Roadmap produk
 
-- **Sekarang (0.10.0)**: RAG bersitasi, ACL tier dengan veto akhir PostgreSQL,
+- **Sekarang (0.11.0)**: RAG bersitasi, ACL tier dengan veto akhir PostgreSQL,
   sinkronisasi tier tanpa re-ingest (`PATCH /documents/{id}/tier`), audit,
   kepatuhan SOP, deviasi, persetujuan manusia, inbox, rate limit login
   persisten, streaming LLM opsional (`/ask/stream`), demo alur kepatuhan,
@@ -142,7 +142,7 @@ Belum terukur, menunggu pilot:
   `.ics`, webhook bertanda tangan HMAC.
 - **Berikutnya**: alur lead masuk -> klasifikasi -> draft balasan -> penawaran
   (0.11.0), pengukuran groundedness dengan model, rate limit per akun, role
-  approver terpisah, retensi audit otomatis, OAuth untuk MCP.
+  OAuth untuk MCP. (Role approver, retensi audit terjadwal, Docker API, dan lockfile sudah tersedia di 0.11.0.)
 - **Menengah**: integrasi sumber data operasional (CSV/API), laporan audit
   bulanan, deployment multi-tenant.
 - **Keputusan yang menunggu data**: apakah generator LLM lokal layak

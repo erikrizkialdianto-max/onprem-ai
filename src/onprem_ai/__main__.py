@@ -7,6 +7,7 @@ CLI tunggal: python -m onprem_ai <perintah>
   predict      klasifikasi satu teks
   db migrate   buat/ubah skema + seed metadata dokumen
   user ...     kelola akun (create/list/disable/password)
+  maintenance  perawatan terjadwal (audit-retention)
   mcp          jalankan MCP server (stdio/HTTP) untuk agen lokal
 """
 
@@ -143,6 +144,31 @@ def cmd_mcp(args):
     return 0
 
 
+def cmd_maintenance(args):
+    from onprem_ai import maintenance
+
+    if args.aksi != "audit-retention":
+        raise SystemExit("Perintah maintenance yang tersedia: audit-retention")
+    hasil = maintenance.bersihkan_audit(
+        args.days,
+        apply=args.apply,
+        tenant_id=args.tenant,
+    )
+    if args.json:
+        print(json.dumps(hasil, indent=2, ensure_ascii=False))
+    elif hasil["diterapkan"]:
+        print(
+            f"Retensi audit diterapkan: {hasil['terhapus']} baris dihapus "
+            f"(batas {hasil['batas']})."
+        )
+    else:
+        print(
+            f"Dry-run retensi audit: {hasil['kandidat']} baris lebih lama dari "
+            f"{hasil['batas']}. Tambahkan --apply untuk menghapus."
+        )
+    return 0
+
+
 def cmd_user(args):
     from onprem_ai.auth import service as auth
     from onprem_ai.db import repository
@@ -268,12 +294,25 @@ def bangun_parser():
     )
     c.set_defaults(func=cmd_compliance)
 
+    s = sub.add_parser("maintenance", help="perawatan terjadwal")
+    sm = s.add_subparsers(dest="aksi", required=True)
+    mr = sm.add_parser(
+        "audit-retention", help="hitung/hapus audit_event melewati retensi"
+    )
+    mr.add_argument("--days", type=int, default=settings.AUDIT_RETENTION_DAYS)
+    mr.add_argument("--tenant", default=None)
+    mr.add_argument("--apply", action="store_true")
+    mr.add_argument("--json", action="store_true")
+    mr.set_defaults(func=cmd_maintenance)
+
     s = sub.add_parser("user", help="kelola akun")
     su = s.add_subparsers(dest="aksi", required=True)
     c = su.add_parser("create")
     c.add_argument("--email", required=True)
     c.add_argument(
-        "--role", choices=["public", "restricted", "admin"], default="public"
+        "--role",
+        choices=["public", "restricted", "approver", "admin"],
+        default="public",
     )
     c.add_argument("--tenant", default="default")
     c.set_defaults(func=cmd_user)

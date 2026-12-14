@@ -10,6 +10,7 @@ Aturan akses:
 - /auth/me, /auth/logout       butuh Bearer token
 - /ask, /classify, /documents  butuh Bearer token
 - /audit                       hanya role admin
+- approve/reject/execute aksi  role admin/approver, bukan pemohon
 
 Tier TIDAK diambil dari body request. Tier berasal dari role user yang login.
 """
@@ -149,6 +150,13 @@ def pengguna_sekarang(request: Request):
 def hanya_admin(user=Depends(pengguna_sekarang)):
     if user["role"] != "admin":
         raise HTTPException(status_code=403, detail="Butuh role admin.")
+    return user
+
+
+def hanya_persetuju(user=Depends(pengguna_sekarang)):
+    """Admin sistem atau approver khusus persetujuan aksi."""
+    if not approval.boleh_menyetujui_role(user["role"]):
+        raise HTTPException(status_code=403, detail="Butuh role admin/approver.")
     return user
 
 
@@ -633,7 +641,7 @@ def daftar_aksi(
     status: Literal["pending", "approved", "rejected"] | None = None,
     user=Depends(pengguna_sekarang),
 ):
-    email = None if user["role"] == "admin" else user["email"]
+    email = None if approval.boleh_menyetujui_role(user["role"]) else user["email"]
     tenant = _tenant(user)
     baris = repository.daftar_action_requests(status, email, tenant)
     return {"ok": True, "jumlah": len(baris), "aksi": baris}
@@ -729,7 +737,7 @@ def _putuskan(action_id, decision, body, user):
         pesan = str(exc)
         if "pending" in pesan:
             kode = 409
-        elif "pemohon" in pesan or "admin" in pesan:
+        elif "pemohon" in pesan or "admin" in pesan or "approver" in pesan:
             kode = 403
         else:
             kode = 400
@@ -741,33 +749,34 @@ def _putuskan(action_id, decision, body, user):
     # kalau gagal, keputusan tetap sah dan alasannya tersimpan untuk retry.
     if hasil["status"] == "approved" and outbound.perlu_eksekusi(hasil["action_type"]):
         eksekusi = outbound.eksekusi(hasil, user)
-        segar = repository.ambil_action_request(action_id)
+        segar = repository.ambil_action_request(action_id, tenant)
         if segar:
             hasil = {**segar, "eksekusi": eksekusi}
     return {"ok": True, "aksi": hasil}
 
 
 @app.post("/actions/{action_id}/approve")
-def setujui_aksi(action_id: int, body: KeputusanBody, user=Depends(hanya_admin)):
+def setujui_aksi(action_id: int, body: KeputusanBody, user=Depends(hanya_persetuju)):
     return _putuskan(action_id, "approved", body, user)
 
 
 @app.post("/actions/{action_id}/reject")
-def tolak_aksi(action_id: int, body: KeputusanBody, user=Depends(hanya_admin)):
+def tolak_aksi(action_id: int, body: KeputusanBody, user=Depends(hanya_persetuju)):
     return _putuskan(action_id, "rejected", body, user)
 
 
 def _boleh_melihat_aksi(aksi, user):
-    if user["role"] == "admin":
+    if approval.boleh_menyetujui_role(user["role"]):
         return True
     pemohon = (aksi.get("requested_by") or "").strip().lower()
     return bool(pemohon) and pemohon == user["email"].strip().lower()
 
 
 @app.post("/actions/{action_id}/execute")
-def eksekusi_aksi(action_id: int, user=Depends(hanya_admin)):
+def eksekusi_aksi(action_id: int, user=Depends(hanya_persetuju)):
     """Retry manual untuk aksi outbound yang disetujui tetapi belum berhasil."""
-    aksi = repository.ambil_action_request(action_id)
+    tenant = _tenant(user)
+    aksi = repository.ambil_action_request(action_id, tenant)
     if not aksi:
         raise HTTPException(status_code=404, detail="Aksi tidak ditemukan.")
     if not outbound.perlu_eksekusi(aksi["action_type"]):
@@ -778,7 +787,7 @@ def eksekusi_aksi(action_id: int, user=Depends(hanya_admin)):
         eksekusi = outbound.eksekusi(aksi, user)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    segar = repository.ambil_action_request(action_id) or aksi
+    segar = repository.ambil_action_request(action_id, tenant) or aksi
     return {
         "ok": eksekusi["status"] in ("executed", "idempoten", "sudah_dieksekusi"),
         "aksi": {**segar, "eksekusi": eksekusi},

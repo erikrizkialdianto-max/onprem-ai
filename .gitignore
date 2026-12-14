@@ -1,5 +1,9 @@
 test_output.txt
 storage/
+backups/
+pgdata-docker/
+qdrant_data/
+.venv/
 .env
 __pycache__/
 *.pyc

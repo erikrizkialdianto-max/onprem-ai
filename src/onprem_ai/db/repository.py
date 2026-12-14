@@ -631,7 +631,7 @@ def notifikasi(email, role, tenant_id=DEFAULT_TENANT):
             (tenant_id, email),
         ).fetchall()
         perlu = []
-        if role == "admin":
+        if role in ("admin", "approver"):
             perlu = conn.execute(
                 """
                 SELECT id, action_type, reason, requested_by, ts

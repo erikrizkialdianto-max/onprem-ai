@@ -79,6 +79,7 @@ HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8788"))
 SESSION_TTL_HOURS = int(os.environ.get("SESSION_TTL_HOURS", "8"))
 MIN_PASSWORD_LENGTH = int(os.environ.get("MIN_PASSWORD_LENGTH", "10"))
+AUDIT_RETENTION_DAYS = int(os.environ.get("AUDIT_RETENTION_DAYS", "365"))
 
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 RAG_MODEL = os.environ.get("RAG_MODEL", "qwen2.5:1.5b")

@@ -15,6 +15,12 @@ CREATE TABLE IF NOT EXISTS document (
 
 -- Riwayat perubahan tier dokumen. Sengaja terpisah dari audit_event karena
 -- outcome audit_event dibatasi ke answered/not_found/blocked.
+CREATE TABLE IF NOT EXISTS schema_migration (
+    version    TEXT PRIMARY KEY,
+    checksum   TEXT NOT NULL,
+    applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS document_tier_change (
     id           BIGSERIAL PRIMARY KEY,
     ts           TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -33,7 +39,7 @@ CREATE TABLE IF NOT EXISTS app_user (
     id            BIGSERIAL PRIMARY KEY,
     email         TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
-    role          TEXT NOT NULL CHECK (role IN ('public', 'restricted', 'admin')),
+    role          TEXT NOT NULL CHECK (role IN ('public', 'restricted', 'approver', 'admin')),
     is_active     BOOLEAN NOT NULL DEFAULT TRUE,
     tenant_id     TEXT NOT NULL DEFAULT 'default',
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -318,6 +324,29 @@ END $migration$;
 
 ALTER TABLE document_tier_change ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
 ALTER TABLE app_user            ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
+
+-- Role approver terpisah dari admin. Ganti CHECK lama secara idempoten:
+-- database baru sudah memakai daftar ini dari CREATE TABLE dan dilewati.
+DO $$
+DECLARE
+    nama_constraint TEXT;
+    definisi TEXT;
+BEGIN
+    SELECT conname, pg_get_constraintdef(oid)
+      INTO nama_constraint, definisi
+      FROM pg_constraint
+     WHERE conrelid = 'app_user'::regclass
+       AND contype = 'c'
+       AND pg_get_constraintdef(oid) LIKE '%role%public%restricted%admin%'
+       AND pg_get_constraintdef(oid) NOT LIKE '%approver%';
+
+    IF nama_constraint IS NOT NULL THEN
+        EXECUTE format('ALTER TABLE app_user DROP CONSTRAINT %I', nama_constraint);
+        ALTER TABLE app_user
+            ADD CONSTRAINT app_user_role_check
+            CHECK (role IN ('public', 'restricted', 'approver', 'admin'));
+    END IF;
+END $$;
 ALTER TABLE user_session        ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
 ALTER TABLE audit_event         ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
 ALTER TABLE compliance_check    ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';

@@ -1,0 +1,14 @@
+.git
+.github
+.venv
+.env
+__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+pgdata-docker
+qdrant_data
+storage
+backups
+tests
+docs/learning

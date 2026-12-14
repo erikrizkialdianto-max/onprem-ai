@@ -37,6 +37,28 @@ curl http://127.0.0.1:8788/health
 API menolak start bila `DATABASE_URL` kosong atau PostgreSQL tidak bisa
 dihubungi. Ini disengaja: menjalankan tanpa DB berarti tanpa ACL dan audit.
 
+### Stack Docker lengkap (profil full)
+
+```powershell
+Copy-Item .env.example .env   # ganti semua secret contoh
+docker compose --profile full up -d --build
+docker compose --profile full ps
+curl http://127.0.0.1:8788/health
+```
+
+Profil ini menjalankan API dari `Dockerfile` (pengguna non-root, dependensi
+dari `uv.lock`) di samping PostgreSQL dan Qdrant. Direktori `data/` dipasang
+read-only dan `storage/` persisten lokal. Sebelum API dipakai, jalankan
+migrasi, ingest, latih NLP, dan buat akun melalui container bila database
+masih kosong:
+
+```powershell
+docker compose exec api python -m onprem_ai db migrate
+docker compose exec api python -m onprem_ai ingest --qdrant --paksa
+docker compose exec api python -m onprem_ai train-nlp
+docker compose exec api python -m onprem_ai user create --email admin@local --role admin
+```
+
 ### Sebagai layanan Windows (NSSM)
 
 ```powershell
@@ -114,7 +136,7 @@ mati), lalu:
 
 ```powershell
 curl -X POST http://127.0.0.1:8788/actions/12/execute `
-  -H "Authorization: Bearer <token-admin>"
+  -H "Authorization: Bearer <token-admin-atau-approver>"
 ```
 
 Perintah ini idempoten: PDF/ICS/webhook yang sudah ada tidak dibuat ulang.
@@ -148,12 +170,24 @@ lewat veto akhir PostgreSQL; ulangi `PATCH` untuk menyinkronkan.
 
 ## Backup dan restore
 
+Untuk stack Compose (disarankan), backup dibuat di dalam container lalu
+disalin ke `backups/` di host dan diverifikasi dengan `pg_restore -l`:
+
 ```powershell
-# backup
+powershell -ExecutionPolicy Bypass -File scripts\backup_postgres.ps1
+powershell -ExecutionPolicy Bypass -File scripts\restore_postgres.ps1 `
+    -File backups\onprem_ai_YYYYMMDD-HHMMSS.dump
+```
+
+Restore meminta ketik `RESTORE` dan menghentikan API profil `full` lebih
+dulu. Sesudah restore, jalankan `db migrate` lalu hidupkan API lagi.
+
+Untuk PostgreSQL host langsung, perintah lama tetap berlaku:
+
+```powershell
 & "C:\pgsql\bin\pg_dump.exe" -Fc -d "postgresql://onprem:***@127.0.0.1:5432/onprem_ai" `
     -f "backup\onprem_ai_$(Get-Date -Format yyyyMMdd_HHmm).dump"
 
-# restore ke database kosong
 & "C:\pgsql\bin\pg_restore.exe" -d "postgresql://onprem:***@127.0.0.1:5432/onprem_ai" `
     --clean --if-exists "backup\onprem_ai_20261207_0900.dump"
 ```
@@ -184,15 +218,32 @@ python -m onprem_ai user password --email staf@local
 python -m onprem_ai user list
 ```
 
-Pembersihan data lama (jalankan manual, sadar konsekuensinya):
+Retensi audit adalah dry-run secara default. Tambahkan `--apply` hanya
+setelah jumlah kandidat diperiksa:
+
+```powershell
+python -m onprem_ai maintenance audit-retention             # hitung saja
+python -m onprem_ai maintenance audit-retention --apply     # hapus
+python -m onprem_ai maintenance audit-retention --days 180 --tenant contoh
+```
+
+Retensi default dibaca dari `AUDIT_RETENTION_DAYS` (default 365).
+Perawatan gabungan (rekonsiliasi tier + retensi) tersedia di:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\maintenance.ps1
+powershell -ExecutionPolicy Bypass -File scripts\maintenance.ps1 -FixTier -ApplyRetention
+
+# pasang sebagai tugas harian Windows (02:15)
+powershell -ExecutionPolicy Bypass -File scripts\install-maintenance-task.ps1
+```
+
+Pembersihan sesi lama tetap manual:
 
 ```sql
 DELETE FROM user_session
 WHERE expires_at < now() - interval '30 days'
    OR revoked_at < now() - interval '30 days';
-
--- sesuaikan retensi audit dengan kebijakan organisasi
-DELETE FROM audit_event WHERE ts < now() - interval '365 days';
 ```
 
 ## Checklist rilis

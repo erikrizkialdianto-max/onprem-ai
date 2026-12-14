@@ -15,7 +15,7 @@ from onprem_ai.auth import passwords
 from onprem_ai.db import repository as repo
 from onprem_ai.rag import acl
 
-ROLE_SAH = ("public", "restricted", "admin")
+ROLE_SAH = ("public", "restricted", "approver", "admin")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 

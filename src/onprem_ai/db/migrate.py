@@ -4,8 +4,10 @@ Migrasi skema + seed metadata dokumen.
 Jalankan:  python -m onprem_ai db migrate
 """
 
+import hashlib
 from pathlib import Path
 
+from onprem_ai import __version__
 from onprem_ai.db.connection import koneksi
 from onprem_ai.db.repository import simpan_dokumen
 from onprem_ai.rag import acl
@@ -41,8 +43,19 @@ SEED = {
 
 def migrasi():
     sql = SCHEMA.read_text(encoding="utf-8")
+    checksum = hashlib.sha256(sql.encode("utf-8")).hexdigest()
     with koneksi() as conn:
         conn.execute(sql)
+        conn.execute(
+            """
+            INSERT INTO schema_migration (version, checksum)
+            VALUES (%s, %s)
+            ON CONFLICT (version) DO UPDATE SET
+                checksum = EXCLUDED.checksum,
+                applied_at = now()
+            """,
+            (__version__, checksum),
+        )
 
     for sumber, (judul, tier, owner, klasifikasi) in SEED.items():
         simpan_dokumen(sumber, judul, tier, owner, klasifikasi)
@@ -60,7 +73,7 @@ def main():
     berbeda = migrasi()
     print("=== MIGRASI SELESAI ===")
     print(
-        "Tabel : document, document_tier_change, app_user, user_session, audit_event, "
+        "Tabel : schema_migration, document, document_tier_change, app_user, user_session, audit_event, "
         "compliance_check, compliance_finding, deviation, "
         "deviation_follow_up, action_request, approval_event, "
         "quotation, appointment, outbound_delivery, login_failure, rate_limit_bucket"

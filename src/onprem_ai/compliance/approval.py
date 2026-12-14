@@ -23,6 +23,15 @@ TRANSISI_DEVIASI = {
 # executor-nya berjalan setelah approval commit (lihat outbound/executor.py).
 AKSI_DETERMINISTIK = {"tutup_deviasi"}
 
+# Approver adalah penanggung jawab persetujuan, terpisah dari admin sistem.
+# Approver tidak otomatis mendapat hak admin lain (ubah tier, audit global,
+# kelola user).
+ROLE_PERSETUJUAN = ("admin", "approver")
+
+
+def boleh_menyetujui_role(role) -> bool:
+    return role in ROLE_PERSETUJUAN
+
 
 def transisi_deviasi(status_lama: str, status_baru: str):
     """Kembalikan (boleh, alasan). Alasan None bila transisi sah."""
@@ -41,7 +50,7 @@ def boleh_menindaklanjuti(deviasi: dict, aktor: dict):
     """Pemilik deviasi atau admin. Kembalikan (boleh, alasan)."""
     email = ((aktor or {}).get("email") or "").strip().lower()
     role = (aktor or {}).get("role")
-    if role == "admin":
+    if boleh_menyetujui_role(role):
         return True, None
     pemilik = (deviasi.get("owner_email") or "").strip().lower()
     if email and email == pemilik:
@@ -50,22 +59,22 @@ def boleh_menindaklanjuti(deviasi: dict, aktor: dict):
 
 
 def boleh_menutup_langsung(aktor: dict):
-    """Penutupan deviasi tanpa alur aksi hanya untuk admin."""
-    if (aktor or {}).get("role") == "admin":
+    """Penutupan deviasi tanpa alur aksi hanya untuk admin/approver."""
+    if boleh_menyetujui_role((aktor or {}).get("role")):
         return True, None
     return False, (
-        "penutupan deviasi butuh persetujuan admin; ajukan aksi 'tutup_deviasi'"
+        "penutupan deviasi butuh role admin/approver; ajukan aksi 'tutup_deviasi'"
     )
 
 
 def boleh_memutuskan(aksi: dict, aktor: dict):
-    """Gerbang persetujuan: admin, bukan pemohon, dan masih pending."""
+    """Gerbang persetujuan: admin/approver, bukan pemohon, masih pending."""
     if (aksi or {}).get("status") != "pending":
         return False, f"aksi berstatus {aksi.get('status')!r}, bukan pending"
     email = ((aktor or {}).get("email") or "").strip().lower()
     role = (aktor or {}).get("role")
-    if role != "admin":
-        return False, "butuh role admin untuk menyetujui atau menolak aksi"
+    if not boleh_menyetujui_role(role):
+        return False, "butuh role admin/approver untuk menyetujui atau menolak aksi"
     pemohon = (aksi.get("requested_by") or "").strip().lower()
     if email and email == pemohon:
         return False, "pemohon tidak boleh menyetujui aksinya sendiri"

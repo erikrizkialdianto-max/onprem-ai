@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.11.0] - 2026-12-14 - Approver Role, Deployment, and Citation Verification
+
+### Added
+- Role `approver` terpisah dari admin sistem: dapat menyetujui/menolak aksi,
+  melihat antrean persetujuan tenant-nya, menindaklanjuti deviasi, dan
+  me-retry outbound — tanpa hak ubah tier dokumen, audit global, atau kelola
+  user. Pemohon tetap tidak boleh memutuskan aksinya sendiri.
+- Verifikasi sitasi deterministik untuk jawaban ekstraktif dan LLM
+  non-streaming: angka material pada jawaban harus ditemukan pada
+  heading/teks chunk yang dikutip; bila tidak, jawaban ditolak (fail-closed).
+- `Dockerfile` aplikasi (non-root, `uv.lock`) dan service `api` pada profil
+  Compose `full`; CI membangun image dan memvalidasi konfigurasi profil ini.
+- `uv.lock` (79 paket) dan `requirements.lock`; dependensi langsung di
+  `pyproject.toml`/`requirements.txt` dipaku ke versi yang diuji, termasuk
+  `fpdf2` dan `mcp` yang sebelumnya belum ada di `requirements.txt`.
+- Pencatatan versi+checksum skema di tabel `schema_migration`.
+- Perawatan terjadwal: `maintenance audit-retention` (dry-run default),
+  `scripts/maintenance.ps1`, dan pemasang tugas harian Windows.
+- Skrip backup/restore PostgreSQL berbasis container terverifikasi
+  (`scripts/backup_postgres.ps1`, `scripts/restore_postgres.ps1`).
+- Workflow keamanan: CodeQL, `pip-audit` atas environment terkunci, dan
+  Dependabot untuk uv.
+
+### Tests
+- `python -m pytest tests -q -m "not integration"`: **159 passed**
+  (12 test integrasi dilewati; dijalankan di CI).
+- `ruff check` dan `ruff format --check`: lulus.
+
 ## [2026-12-10] - Large RAG Evaluation + Grounded Answerability
 
 ### Added - 132-question RAG evaluation

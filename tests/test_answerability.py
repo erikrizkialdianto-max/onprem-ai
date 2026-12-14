@@ -40,6 +40,22 @@ def test_durasi_berangka_tanpa_subjek_spesifik_tetap_lolos():
     assert a.periksa("Berapa lama?", [konteks]) is None
 
 
+def test_verifikasi_sitasi_menerima_angka_dari_chunk():
+    konteks = [{"heading": "Harga", "text": "Harga distributor adalah Rp 138.000."}]
+    assert a.verifikasi_sitasi("Harga adalah Rp 138000.", konteks) is None
+
+
+def test_verifikasi_sitasi_menolak_angka_hasil_karangan():
+    konteks = [{"heading": "Harga", "text": "Harga distributor adalah Rp 138.000."}]
+    alasan = a.verifikasi_sitasi("Harga adalah Rp 250.000.", konteks)
+    assert alasan is not None
+    assert "250" in alasan or "250.000" in alasan
+
+
+def test_verifikasi_sitasi_tanpa_konteks_ditolak():
+    assert a.verifikasi_sitasi("Jawaban tanpa konteks.", []) is not None
+
+
 def test_jebakan_uang_dan_orang_tetap_ditolak():
     assert a.periksa("Berapa omzet perusahaan tahun lalu?", ["Omzet bulan lalu naik."])
     assert a.periksa("Siapa pemilik saham perusahaan ini?", ["Staf mengunjungi toko."])
