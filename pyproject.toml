@@ -41,7 +41,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest==9.2.0", "ruff==0.17.6", "httpx==0.29.0"]
+dev = ["pytest==9.2.0", "ruff==0.17.7", "httpx==0.29.0"]
 
 [project.urls]
 Homepage = "https://github.com/erikrizkialdianto-max/onprem-ai"
