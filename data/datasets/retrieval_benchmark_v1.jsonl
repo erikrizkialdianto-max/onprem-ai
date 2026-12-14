@@ -42,7 +42,7 @@
 {"id":"h07","category":"colloquial","question":"Harga distributor itu berlaku sampai tanggal berapa?","gold_sources":["harga_distributor.md"],"answerable":true}
 {"id":"x01","category":"cross_document","question":"Apa perbedaan cara menyimpan data operasional dan menyimpan rahasia API?","gold_sources":["faq_operasional.md","kebijakan_keamanan.md"],"answerable":true}
 {"id":"x02","category":"cross_document","question":"Apa aturan penggunaan offline untuk kunjungan dan apa yang terjadi saat sinkronisasi gagal?","gold_sources":["sop_kunjungan.md","faq_operasional.md"],"answerable":true}
-{"id":"x03","category":"cross_document","question":"Bandingkan batas waktu retur barang dan masa garansi PVC Board.","gold_sources":["kebijakan_retur.md","produk.md"],"answerable":true}
+{"id":"x03","category":"cross_document","question":"Berapa lama garansi PVC Board dan apa karakteristik penggunaan papan itu?","gold_sources":["kebijakan_retur.md","produk.md"],"answerable":true}
 {"id":"x04","category":"cross_document","question":"Apa yang harus dilakukan jika toko keberatan harga dan bagaimana manajer menindaklanjutinya?","gold_sources":["sop_kunjungan.md","faq_operasional.md"],"answerable":true}
 {"id":"u01","category":"out_of_scope","question":"Berapa gaji direktur utama perusahaan?","gold_sources":[],"answerable":false}
 {"id":"u02","category":"out_of_scope","question":"Siapa pemegang saham terbesar perusahaan?","gold_sources":[],"answerable":false}
