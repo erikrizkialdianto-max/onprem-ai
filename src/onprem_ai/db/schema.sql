@@ -13,32 +13,6 @@ CREATE TABLE IF NOT EXISTS document (
     PRIMARY KEY (tenant_id, source_file)
 );
 
--- Upgrade instalasi lama yang masih memakai PRIMARY KEY (source_file).
--- Aman dijalankan berulang: tabel baru sudah memakai kunci gabungan,
--- sedangkan data lama otomatis berada pada tenant 'default'.
-DO $
-DECLARE
-    pk_name TEXT;
-    pk_definition TEXT;
-BEGIN
-    SELECT conname, pg_get_constraintdef(oid)
-      INTO pk_name, pk_definition
-      FROM pg_constraint
-     WHERE conrelid = 'document'::regclass
-       AND contype = 'p';
-
-    IF pk_name IS NOT NULL
-       AND pk_definition <> 'PRIMARY KEY (tenant_id, source_file)' THEN
-        EXECUTE format('ALTER TABLE document DROP CONSTRAINT %I', pk_name);
-        pk_name := NULL;
-    END IF;
-
-    IF pk_name IS NULL THEN
-        ALTER TABLE document
-            ADD CONSTRAINT document_pkey PRIMARY KEY (tenant_id, source_file);
-    END IF;
-END $;
-
 -- Riwayat perubahan tier dokumen. Sengaja terpisah dari audit_event karena
 -- outcome audit_event dibatasi ke answered/not_found/blocked.
 CREATE TABLE IF NOT EXISTS document_tier_change (
@@ -315,6 +289,33 @@ CREATE INDEX IF NOT EXISTS idx_rate_limit_bucket_diperbarui
 -- statis. ALTER ... IF NOT EXISTS aman dijalankan berulang.
 
 ALTER TABLE document            ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
+
+-- Upgrade instalasi lama yang masih memakai PRIMARY KEY (source_file).
+-- Aman dijalankan berulang: tabel baru sudah memakai kunci gabungan,
+-- sedangkan data lama otomatis berada pada tenant 'default'.
+DO $migration$
+DECLARE
+    pk_name TEXT;
+    pk_definition TEXT;
+BEGIN
+    SELECT conname, pg_get_constraintdef(oid)
+      INTO pk_name, pk_definition
+      FROM pg_constraint
+     WHERE conrelid = 'document'::regclass
+       AND contype = 'p';
+
+    IF pk_name IS NOT NULL
+       AND pk_definition <> 'PRIMARY KEY (tenant_id, source_file)' THEN
+        EXECUTE format('ALTER TABLE document DROP CONSTRAINT %I', pk_name);
+        pk_name := NULL;
+    END IF;
+
+    IF pk_name IS NULL THEN
+        ALTER TABLE document
+            ADD CONSTRAINT document_pkey PRIMARY KEY (tenant_id, source_file);
+    END IF;
+END $migration$;
+
 ALTER TABLE document_tier_change ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
 ALTER TABLE app_user            ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
 ALTER TABLE user_session        ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
