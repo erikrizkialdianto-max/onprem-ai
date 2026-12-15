@@ -18,7 +18,7 @@ COPY data ./data
 COPY scripts ./scripts
 
 RUN uv sync --frozen --no-dev \
-    && python -c "import onprem_ai; print(onprem_ai.__version__)" \
+    && .venv/bin/python -c "import onprem_ai; print(onprem_ai.__version__)" \
     && mkdir -p /app/storage/outbound /app/storage/models \
     && chown -R appuser:app /app/storage
 

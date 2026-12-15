@@ -43,4 +43,4 @@ jobs:
       - name: Sync dependensi dari lockfile
         run: python -m uv sync --frozen --all-extras
       - name: Audit environment yang terkunci
-        run: python -m uv run --with pip-audit==2.10.0 pip-audit --strict
+        run: python -m uv run --with pip-audit==2.10.0 pip-audit --strict --skip-editable
