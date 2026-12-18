@@ -18,7 +18,7 @@ Copy-Item .env.example .env
 python -m onprem_ai db migrate
 python -m onprem_ai ingest
 python -m onprem_ai train-nlp
-python -m onprem_ai user create --email admin@local --role admin
+python -m onprem_ai user create --email admin@onprem.local --role admin
 ```
 
 Perintah `db migrate` idempoten: aman dijalankan berulang. Ia membuat skema dan
@@ -56,7 +56,7 @@ masih kosong:
 docker compose exec api python -m onprem_ai db migrate
 docker compose exec api python -m onprem_ai ingest --qdrant --paksa
 docker compose exec api python -m onprem_ai train-nlp
-docker compose exec api python -m onprem_ai user create --email admin@local --role admin
+docker compose exec api python -m onprem_ai user create --email admin@onprem.local --role admin
 ```
 
 ### Sebagai layanan Windows (NSSM)
@@ -209,10 +209,10 @@ Uji restore secara berkala. Backup yang belum pernah direstore belum terbukti.
 
 ```powershell
 # nonaktifkan akun (mencabut semua sesi)
-python -m onprem_ai user disable --email staf@local
+python -m onprem_ai user disable --email staf@onprem.local
 
 # ganti password (mencabut semua sesi)
-python -m onprem_ai user password --email staf@local
+python -m onprem_ai user password --email staf@onprem.local
 
 # daftar akun
 python -m onprem_ai user list
@@ -238,12 +238,13 @@ powershell -ExecutionPolicy Bypass -File scripts\maintenance.ps1 -FixTier -Apply
 powershell -ExecutionPolicy Bypass -File scripts\install-maintenance-task.ps1
 ```
 
-Pembersihan sesi lama tetap manual:
+Pembersihan sesi kedaluwarsa/dicabut yang basi memakai perintah yang sama
+(dry-run secara default; sesi aktif tidak pernah tersentuh):
 
-```sql
-DELETE FROM user_session
-WHERE expires_at < now() - interval '30 days'
-   OR revoked_at < now() - interval '30 days';
+```powershell
+python -m onprem_ai maintenance session-retention             # hitung saja
+python -m onprem_ai maintenance session-retention --apply     # hapus
+python -m onprem_ai maintenance session-retention --days 30 --apply
 ```
 
 ## Checklist rilis
@@ -268,5 +269,5 @@ WHERE expires_at < now() - interval '30 days'
 | `/ask` 503 | Index belum dibangun | `python -m onprem_ai ingest` |
 | `/classify` 503 | Model belum dilatih | `python -m onprem_ai train-nlp` |
 | Qdrant "already locked" | Proses lain masih memakai direktori | Tutup proses, hapus `storage/qdrant/.lock` |
-| Login 429 saat uji | Rate limit 5 kegagalan/menit per IP | Tunggu 60 detik, atau hapus riwayat IP: `python -c "from onprem_ai.db import repository; repository.hapus_gagal_login(\"127.0.0.1\")"` |
+| Login 429 saat uji | Rate limit 5 kegagalan/menit per IP dan per akun | Tunggu 60 detik, atau hapus riwayat pasangan IP/akun: `python -c "from onprem_ai.db import repository; repository.hapus_gagal_login(\"127.0.0.1\", \"staf@onprem.local\")"` (tanpa email = semua baris IP) |
 | Port 8788 tertahan | Proses lama belum mati | `Get-NetTCPConnection -LocalPort 8788` lalu hentikan PID |

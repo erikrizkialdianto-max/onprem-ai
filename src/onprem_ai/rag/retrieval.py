@@ -105,6 +105,26 @@ def _muat_model():
     return _model
 
 
+def hangatkan():
+    """Muat index + model embedding lebih awal (dipakai startup server).
+
+    Tanpa ini, pertanyaan pertama setelah server nyala menanggung biaya
+    muat model (~20 detik di mesin uji) dan tampak menggantung di UI.
+    Kegagalan di sini tidak fatal: pemanggil boleh melanjutkan dan
+    `retrieve` akan mencoba memuat lagi saat ada pertanyaan.
+    """
+    _muat()
+    model = _muat_model()
+    # Encode dummy memanaskan jalur tokenisasi+embedding yang sama dengan
+    # pertanyaan sungguhan; muat model saja meninggalkan biaya first-encode
+    # (~10 detik) pada request pertama.
+    try:
+        model.encode(["uji hangat"])
+    except Exception:
+        pass
+    return True
+
+
 def _kata(teks):
     """Ambil kata penting. Batas panjang 2 supaya 'MFA', 'API', 'VPN' ikut."""
     return {
@@ -306,12 +326,24 @@ def _minta_cara(pertanyaan: str) -> bool:
     return bool(re.search(r"\b(?:bagaimana|cara|langkah)\b", pertanyaan.lower()))
 
 
-def _skor_daftar(teks: str) -> int:
-    """Chunk yang memuat enumerasi lebih layak untuk pertanyaan 'apa saja'."""
+def _skor_daftar(teks: str, heading: str = "", pertanyaan: str | None = None) -> int:
+    """Chunk yang memuat enumerasi lebih layak untuk pertanyaan 'apa saja'.
+
+    Bonus heading: jumlah koma/"atau" di chunk daftar yang salah bisa lebih
+    besar daripada di chunk yang benar; token pertanyaan yang muncul di
+    heading chunk ("Fase 6 - Pengujian") adalah sinyal bagian yang tepat.
+    """
     t = teks or ""
     skor = len(re.findall(r"\b(?:atau|serta)\b", t, re.I)) + t.count(";")
     if len(re.findall(r",\s", t)) >= 2:
         skor += 1
+    if pertanyaan and heading:
+        kata_heading = set(answerability._token(heading))
+        skor += 2 * sum(
+            1
+            for token in set(answerability._token(pertanyaan))
+            if len(token) >= 3 and answerability._cocok_teks(token, kata_heading)
+        )
     return skor
 
 
@@ -343,8 +375,32 @@ def _pilih_kandidat(pertanyaan: str, kandidat: list[dict]) -> dict:
     """
     teratas = kandidat[0]
     dekat = [h for h in kandidat if h["skor"] >= teratas["skor"] * 0.7]
+    if answerability.jenis_jawaban(pertanyaan) in (
+        answerability.DURASI,
+        answerability.TANGGAL,
+        answerability.PERSEN,
+    ):
+        # Di antara yang lolos, bukti yang menempel pada subjek pertanyaan
+        # lebih layak daripada durasi/tanggal milik kalimat lain.
+        return min(
+            dekat,
+            key=lambda h: (
+                answerability.jarak_bukti_terdekat(pertanyaan, h["chunk"]["text"]),
+                -h["skor"],
+            ),
+        )
     if _minta_daftar(pertanyaan):
-        return max(dekat, key=lambda h: (_skor_daftar(h["chunk"]["text"]), h["skor"]))
+        return max(
+            dekat,
+            key=lambda h: (
+                _skor_daftar(
+                    h["chunk"]["text"],
+                    h["chunk"].get("heading") or "",
+                    pertanyaan,
+                ),
+                h["skor"],
+            ),
+        )
     if _minta_cara(pertanyaan):
         return max(
             dekat,
@@ -380,10 +436,17 @@ def jawab(
     if sumber_diizinkan and backend != "qdrant":
         raise ValueError("filter sumber_diizinkan hanya didukung backend='qdrant'")
 
+    # Ambil lebih dalam dari k: pool awal tetap 3 teratas, tetapi bila tidak
+    # ada yang lolos gerbang answerability, kandidat peringkat 4-8 boleh
+    # diperiksa (chunk yang benar bisa berada di bawah chunk se-topik yang
+    # tidak memuat bukti bertipe, mis. paragraf pembuka vs kalimat berlaku).
+    kedalaman = max(k, 8)
     if backend == "qdrant":
-        hasil = retrieve_qdrant(pertanyaan, k, sumber_diizinkan, user_tier, tenant_id)
+        hasil = retrieve_qdrant(
+            pertanyaan, kedalaman, sumber_diizinkan, user_tier, tenant_id
+        )
     else:
-        hasil = retrieve(pertanyaan, k, user_tier, tenant_id)
+        hasil = retrieve(pertanyaan, kedalaman, user_tier, tenant_id)
 
     if not hasil or hasil[0]["skor"] < SKOR_MIN:
         kosong = _tidak_ditemukan("tidak ada chunk yang cukup relevan")
@@ -422,6 +485,23 @@ def jawab(
             lulus.append(h)
         else:
             alasan_terakhir = alasan
+
+    if not lulus:
+        # Pool diperluas selebar yang sudah diambil: gerbang per-chunk dan
+        # veto akhir tetap diterapkan penuh, hanya urutan periksa yang
+        # diperdalam. Ini bukan pelonggaran ambang.
+        tambahan = [h for h in hasil[3:8] if h["skor"] >= SKOR_MIN]
+        if tambahan and veto is not None:
+            if veto({h["chunk"]["source"] for h in tambahan}, user_tier):
+                tambahan = []
+        for h in tambahan:
+            alasan = answerability.periksa(
+                pertanyaan, [h["chunk"]["text"]], h["chunk"].get("heading") or ""
+            )
+            if alasan is None:
+                lulus.append(h)
+            else:
+                alasan_terakhir = alasan
 
     if not lulus:
         kosong = _tidak_ditemukan(

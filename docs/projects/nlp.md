@@ -91,7 +91,7 @@ Contoh uji endpoint:
 ```powershell
 $login = Invoke-RestMethod -Uri "http://127.0.0.1:8788/auth/login" -Method Post `
   -ContentType "application/json" `
-  -Body (@{ email = "staf@local"; password = "..." } | ConvertTo-Json)
+  -Body (@{ email = "staf@onprem.local"; password = "..." } | ConvertTo-Json)
 $headers = @{ Authorization = "Bearer $($login.token)" }
 
 $body = @{ teks = "toko masih kontrak supplier lama" } | ConvertTo-Json

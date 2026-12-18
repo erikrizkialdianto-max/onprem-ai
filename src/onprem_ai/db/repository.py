@@ -1,5 +1,6 @@
 """Akses data PostgreSQL. Semua SQL aplikasi ada di sini, bukan di route."""
 
+import hashlib
 from datetime import datetime
 
 from psycopg.types.json import Jsonb
@@ -269,38 +270,132 @@ def cabut_semua_sesi(user_id):
         ).rowcount
 
 
+def daftar_sesi_aktif(user_id, batas=50):
+    """Sesi aktif milik satu user saja, terbaru dulu (manajemen perangkat)."""
+    with koneksi() as conn:
+        return conn.execute(
+            """
+            SELECT id, created_at, expires_at, ip, user_agent, tenant_id,
+                   token_hash
+            FROM user_session
+            WHERE user_id = %s AND revoked_at IS NULL AND expires_at > now()
+            ORDER BY created_at DESC
+            LIMIT %s
+            """,
+            (user_id, int(batas)),
+        ).fetchall()
+
+
+def cabut_sesi_pengguna(user_id, session_id):
+    """Cabut satu sesi bila milik user tersebut; milik orang lain = 0 baris."""
+    with koneksi() as conn:
+        return conn.execute(
+            "UPDATE user_session SET revoked_at = now() "
+            "WHERE id = %s AND user_id = %s AND revoked_at IS NULL",
+            (session_id, user_id),
+        ).rowcount
+
+
+def bersihkan_sesi_usang(umur_hari=30, *, apply=False):
+    """Hitung (atau hapus, bila apply) sesi kedaluwarsa/dicabut yang basi.
+
+    Dipakai maintenance terjadwal supaya user_session tidak tumbuh tanpa
+    batas; token_hash sesi aktif tidak pernah tersentuh.
+    """
+    syarat = (
+        "(expires_at IS NOT NULL AND expires_at < now() - make_interval(days => %s))"
+        " OR (revoked_at IS NOT NULL AND revoked_at < now() - make_interval(days => %s))"
+    )
+    nilai = (int(umur_hari), int(umur_hari))
+    with koneksi() as conn:
+        baris = conn.execute(
+            f"SELECT count(*) AS n FROM user_session WHERE {syarat}", nilai
+        ).fetchone()
+        kandidat = int(baris["n"]) if baris else 0
+        terhapus = 0
+        if apply and kandidat:
+            terhapus = conn.execute(
+                f"DELETE FROM user_session WHERE {syarat}", nilai
+            ).rowcount
+    return {
+        "kandidat": kandidat,
+        "terhapus": int(terhapus or 0),
+        "diterapkan": bool(apply),
+    }
+
+
 # --- Pembatasan percobaan login -------------------------------------------
 # Disimpan di database supaya bertahan setelah restart dan berlaku lintas
 # worker. Jendela waktu dihitung ulang setiap kali dibaca, bukan disimpan.
 
 
-def catat_gagal_login(ip, *, simpan_detik=3600):
+def _hash_email_gagal(email):
+    """Hash email ternormalisasi untuk dimensi per-akun; None bila kosong.
+
+    Email mentah tidak disimpan di login_failure: alamat yang dicoba
+    penyerang bukan milik penyerang, dan tabel ini tidak perlu menyimpan
+    PII tambahan.
+    """
+    if not email or not str(email).strip():
+        return None
+    return hashlib.sha256(str(email).strip().lower().encode("utf-8")).hexdigest()
+
+
+def catat_gagal_login(ip, email=None, *, simpan_detik=3600):
     """Catat satu kegagalan login, sekaligus buang riwayat yang sudah basi."""
     with koneksi() as conn:
         conn.execute(
             "DELETE FROM login_failure WHERE ts < now() - make_interval(secs => %s)",
             (simpan_detik,),
         )
-        conn.execute("INSERT INTO login_failure (ip) VALUES (%s)", (ip,))
+        conn.execute(
+            "INSERT INTO login_failure (ip, email_hash) VALUES (%s, %s)",
+            (ip, _hash_email_gagal(email)),
+        )
 
 
-def jumlah_gagal_login(ip, jendela_detik=60):
+def jumlah_gagal_login(ip, jendela_detik=60, *, email=None):
+    """Hitung kegagalan dalam jendela: per IP, dan per akun bila email diberi.
+
+    `ip=None` berarti hitung murni per akun. Tanpa email, perilaku lama
+    (murni per IP) dipertahankan persis.
+    """
+    email_hash = _hash_email_gagal(email)
+    syarat = ["ts > now() - make_interval(secs => %s)"]
+    nilai = [jendela_detik]
+    if ip is not None:
+        syarat.append("ip = %s")
+        nilai.append(ip)
+    if email_hash is not None:
+        syarat.append("email_hash = %s")
+        nilai.append(email_hash)
     with koneksi() as conn:
         baris = conn.execute(
-            """
-            SELECT count(*) AS n
-            FROM login_failure
-            WHERE ip = %s AND ts > now() - make_interval(secs => %s)
-            """,
-            (ip, jendela_detik),
+            f"SELECT count(*) AS n FROM login_failure WHERE {' AND '.join(syarat)}",
+            nilai,
         ).fetchone()
     return baris["n"]
 
 
-def hapus_gagal_login(ip):
-    """Login sukses: kuota IP kembali penuh."""
+def hapus_gagal_login(ip, email=None):
+    """Login sukses: hapus riwayat pasangan (IP, akun) yang berhasil.
+
+    Dengan email, hanya kegagalan akun itu dari IP itu yang dihapus —
+    keberhasilan satu akun tidak lagi menyapu bersih kuota IP bersama
+    (NAT) sehingga penyerang dari IP yang sama harus mulai dari nol lebih
+    lambat. Tanpa email, perilaku lama (semua baris IP) untuk pemanggil
+    lama/operator.
+    """
+    email_hash = _hash_email_gagal(email)
     with koneksi() as conn:
-        return conn.execute("DELETE FROM login_failure WHERE ip = %s", (ip,)).rowcount
+        if email_hash is None:
+            return conn.execute(
+                "DELETE FROM login_failure WHERE ip = %s", (ip,)
+            ).rowcount
+        return conn.execute(
+            "DELETE FROM login_failure WHERE ip = %s AND email_hash = %s",
+            (ip, email_hash),
+        ).rowcount
 
 
 # --- Audit -----------------------------------------------------------------

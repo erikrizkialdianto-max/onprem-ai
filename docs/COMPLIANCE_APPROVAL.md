@@ -127,7 +127,7 @@ curl -s -X POST http://127.0.0.1:8788/compliance/check `
 curl -s -X POST http://127.0.0.1:8788/deviations `
   -H "Authorization: Bearer $TOKEN" `
   -H "Content-Type: application/json" `
-  -d '{"finding_id": 12, "owner_email": "staf@local", "due_date": "2026-12-15"}'
+  -d '{"finding_id": 12, "owner_email": "staf@onprem.local", "due_date": "2026-12-15"}'
 
 # 3. usulkan penutupan deviasi
 curl -s -X POST http://127.0.0.1:8788/actions `

@@ -39,7 +39,7 @@ Publik.
 ## POST /auth/login
 
 ```json
-{ "email": "admin@local", "password": "kalimat-panjang-sekali" }
+{ "email": "admin@onprem.local", "password": "kalimat-panjang-sekali" }
 ```
 
 Respons 200:
@@ -49,13 +49,16 @@ Respons 200:
   "ok": true,
   "token": "…64 karakter…",
   "expires_at": "2026-12-07T18:00:00+00:00",
-  "user": { "email": "admin@local", "role": "admin" }
+  "user": { "email": "admin@onprem.local", "role": "admin" }
 }
 ```
 
 401 bila email/password salah (pesan seragam). 429 bila melebihi 5
-**kegagalan**/menit dari IP yang sama; login yang berhasil tidak menambah
-hitungan.
+**kegagalan**/menit dari IP yang sama **atau** untuk akun yang sama (email
+di-hash, lintas IP); login yang berhasil tidak menambah hitungan dan hanya
+menghapus kegagalan pasangan (IP, akun) tersebut. Di belakang reverse
+proxy, IP klien diambil dari `X-Forwarded-For`/`X-Real-IP` hanya bila
+`TRUST_PROXY_HEADERS` aktif.
 
 ---
 
@@ -74,11 +77,25 @@ Header token wajib. Mencabut sesi aktif (`revoked_at` diisi).
 ```json
 {
   "ok": true,
-  "email": "staf@local",
+  "email": "staf@onprem.local",
   "role": "restricted",
   "tier": "restricted",
   "expires_at": "2026-12-07T18:00:00+00:00"
 }
+```
+
+---
+
+## GET /auth/sessions · DELETE /auth/sessions/{id}
+
+Manajemen sesi milik sendiri (perangkat aktif). GET mengembalikan sesi
+aktif: `id`, `created_at`, `expires_at`, `ip`, `user_agent`, dan `sesi_ini`
+(token yang sedang dipakai). Hash token tidak pernah dikembalikan.
+DELETE mencabut satu sesi; id milik pengguna lain atau yang sudah dicabut
+mengembalikan 404 generik.
+
+```json
+{ "ok": true, "sesi": [{ "id": 11, "ip": "127.0.0.1", "sesi_ini": true }] }
 ```
 
 ---
@@ -266,7 +283,7 @@ Hanya role `admin`. Parameter `batas` 1–200 (default 20).
   "peristiwa": [
     {
       "waktu": "2026-12-07T09:12:33+00:00",
-      "pengguna": "staf@local",
+      "pengguna": "staf@onprem.local",
       "role": "restricted",
       "pertanyaan": "Berapa persen retur maksimal?",
       "hasil": "answered",

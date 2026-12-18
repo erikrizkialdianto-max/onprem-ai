@@ -141,8 +141,9 @@ Belum terukur, menunggu pilot:
   tiga aksi outbound setelah approval: penawaran PDF, booking kunjungan +
   `.ics`, webhook bertanda tangan HMAC.
 - **Berikutnya**: alur lead masuk -> klasifikasi -> draft balasan -> penawaran
-  (0.11.0), pengukuran groundedness dengan model, rate limit per akun, role
-  OAuth untuk MCP. (Role approver, retensi audit terjadwal, Docker API, dan lockfile sudah tersedia di 0.11.0.)
+  (0.11.0), pengukuran groundedness dengan model, role
+  OAuth untuk MCP. (Role approver, retensi audit terjadwal, Docker API, dan lockfile sudah tersedia di 0.11.0;
+  rate limit login per akun + manajemen sesi per perangkat sudah tersedia di perubahan tidak rilis.)
 - **Menengah**: integrasi sumber data operasional (CSV/API), laporan audit
   bulanan, deployment multi-tenant.
 - **Keputusan yang menunggu data**: apakah generator LLM lokal layak

@@ -29,8 +29,9 @@ dokumen yang tidak boleh keluar dari mesin.
 | Dokumen `restricted` | Pengguna `public` membaca lewat retrieval | Filter tier dikirim ke sumber (Qdrant) / difilter sebelum scoring (numpy); fail-closed untuk metadata kosong |
 | Payload tier tertinggal | Tier diubah tanpa re-ingest, Qdrant masih meloloskan dokumen | Veto akhir membaca ulang `document` tepat sebelum jawaban disusun; query gagal = tolak |
 | Metadata tier | Klien memalsukan tier lewat body | `user_tier` di body ditolak 400; tier hanya dari `role` sesi |
-| Kredensial akun | Brute force, credential stuffing | scrypt N=2^14, rate limit 5 kegagalan/menit/IP di PostgreSQL (tahan restart, lintas worker), pesan error seragam |
-| Token sesi | Pencurian token, sesi menggantung | Token 32 byte, disimpan sebagai hash SHA-256, TTL 8 jam, dicabut saat logout/disable/ganti password |
+| Kredensial akun | Brute force, credential stuffing | scrypt N=2^14, rate limit 5 kegagalan/menit/IP **dan** per akun (email di-hash SHA-256) di PostgreSQL (tahan restart, lintas worker), pesan error seragam; login sukses hanya menghapus pasangan (IP, akun) itu |
+| IP proxy dipalsukan | Klien memasang X-Forwarded-For untuk menghindari batas per-IP | Header proxy hanya dipercaya bila `TRUST_PROXY_HEADERS` aktif di belakang reverse proxy yang menimpanya |
+| Token sesi | Pencurian token, sesi menggantung | Token 32 byte, disimpan sebagai hash SHA-256, TTL 8 jam, dicabut saat logout/disable/ganti password; pengguna dapat melihat (`GET /auth/sessions`) dan mencabut sesi per perangkat (`DELETE /auth/sessions/{id}`, hanya milik sendiri) |
 | Rahasia sistem | Prompt injection meminta `.env`/API key | Penjaga pola pada input, sensor ulang pada output, audit penolakan |
 | Jejak aktivitas | Penyangkalan akses | `audit_event` mencatat hasil dan alasan setiap permintaan `/ask` |
 | Token di klien MCP | Token terlihat oleh model/klien MCP | Token diverifikasi ulang ke tabel `session`; tier dari token; tool aksi hanya membuat `pending`, tidak mengeksekusi |
@@ -43,7 +44,8 @@ dokumen yang tidak boleh keluar dari mesin.
 
 Di luar cakupan (belum ada):
 
-- SSO/OIDC, MFA, dan manajemen sesi lintas perangkat.
+- SSO/OIDC dan MFA. (Manajemen sesi lintas perangkat sebagian tersedia:
+  daftar/cabut sesi milik sendiri; belum ada persetujuan perangkat baru.)
 - Enkripsi at-rest untuk PostgreSQL dan index retrieval.
 - Isolasi multi-tenant fisik dan enkripsi per tenant (isolasi logis `tenant_id` sudah ada; lihat README).
 - Rotasi kunci enkripsi.

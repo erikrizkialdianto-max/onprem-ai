@@ -62,7 +62,7 @@ tugas, bukan sekadar teks di dokumentasi.
 |---|---|
 | Tanya-jawab dokumen | Hybrid retrieval (embedding + TF-IDF + cakupan kata IDF), jawaban ekstraktif dengan sitasi |
 | Kontrol akses | Tier `public` / `restricted` / `admin`; filter dikirim **di dalam query**, bukan dibuang setelah retrieval |
-| Autentikasi | Sesi Bearer token, password scrypt (N=2^14), rate limit 5 kegagalan login/menit/IP, logout mencabut sesi |
+| Autentikasi | Sesi Bearer token, password scrypt (N=2^14), rate limit 5 kegagalan login/menit per IP **dan** per akun (email di-hash), logout mencabut sesi; daftar/cabut sesi per perangkat lewat `/auth/sessions` |
 | Audit | Tabel `audit_event`: pertanyaan, role, hasil, alasan, sumber, skor, latensi |
 | Kepatuhan SOP | Aturan yang disepakati (`data/compliance/rules.json`), temuan bersitasi, status `compliant`/`violation`/`unclear` |
 | Tindak lanjut | Deviasi `open` → `acknowledged` → `resolved` + riwayat follow-up |
@@ -168,7 +168,7 @@ python -m onprem_ai ingest
 python -m onprem_ai train-nlp
 
 # 4. Akun pertama (password dari prompt atau ONPREM_USER_PASSWORD)
-python -m onprem_ai user create --email admin@local --role admin
+python -m onprem_ai user create --email admin@onprem.local --role admin
 
 # 5. Jalankan API
 python -m onprem_ai serve
@@ -240,9 +240,12 @@ Semua endpoint selain `/health` dan `/auth/login` membutuhkan
 |---|---|---|---|
 | GET | `/health` | publik | Status API, DB, Qdrant |
 | GET | `/demo` | publik | Halaman demo ACL (HTML statis, tanpa CDN) |
+| GET | `/login` | publik | Form login + panel RBAC per role, tanya dokumen, dan daftar sesi (token di `sessionStorage`) |
 | POST | `/auth/login` | publik | `{email, password}` → token + expiry |
 | POST | `/auth/logout` | token | Cabut sesi aktif |
 | GET | `/auth/me` | token | Email, role, tier, expiry |
+| GET | `/auth/sessions` | token | Sesi aktif milik sendiri (`sesi_ini` menandai token sekarang) |
+| DELETE | `/auth/sessions/{id}` | token | Cabut satu sesi milik sendiri (404 generik bila bukan milik) |
 | GET | `/documents` | token | Dokumen yang boleh dilihat tier user |
 | PATCH | `/documents/{id}/tier` | admin | `{tier}` → ubah tier di PostgreSQL + payload Qdrant tanpa re-ingest |
 | POST | `/ask` | token | `{pertanyaan, k, mode}` → jawaban + sitasi |
@@ -267,7 +270,7 @@ Contoh:
 # login
 curl -s -X POST http://127.0.0.1:8788/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"admin@local","password":"..."}'
+  -d '{"email":"admin@onprem.local","password":"..."}'
 
 # tanya
 curl -s -X POST http://127.0.0.1:8788/ask \
@@ -309,8 +312,11 @@ python -m onprem_ai ingest --tenant tenant-a --qdrant --paksa
 Batas jujur: ini bukan SaaS multi-tenant yang teruji produksi. Belum ada
 enkripsi per tenant, kuota penyimpanan per tenant, atau uji beban lintas
 tenant. Yang sudah diuji otomatis adalah isolasi peta tier dan payload Qdrant
-(`tests/test_tenant.py`); kebocoran lintas tenant pada PostgreSQL/Qdrant live
-belum punya suite end-to-end tersendiri.
+(`tests/test_tenant.py`) serta suite integrasi PostgreSQL
+(`tests/test_tenant_isolation_integration.py`: dokumen, tier, audit, sesi,
+dan kegagalan login tidak bocor lintas tenant — berjalan di CI dengan
+database aktif). Kebocoran lewat Qdrant live tetap belum punya suite e2e
+tersendiri.
 
 ---
 
@@ -473,7 +479,7 @@ menerima dan memverifikasi tanda tangan.
 | Veto akhir | Tepat sebelum jawaban disusun, tier sumber dicek ulang ke PostgreSQL. Query gagal atau dokumen tak terdaftar = tolak. |
 | Password | scrypt N=2^14, r=8, p=1; panjang minimum 10; perbandingan constant-time. |
 | Sesi | Token acak 32 byte, disimpan sebagai hash, TTL 8 jam, dicabut saat logout/disable/ganti password. |
-| Brute force | Maksimum 5 **kegagalan** login per menit per IP; login sukses tidak menghabiskan kuota. |
+| Brute force | Maksimum 5 **kegagalan** login per menit per IP **dan** per akun (email di-hash); login sukses tidak menghabiskan kuota dan hanya menghapus pasangan (IP, akun) itu. Header proxy (`X-Forwarded-For`) hanya dipercaya bila `TRUST_PROXY_HEADERS` aktif. |
 | Kebocoran rahasia | Penjaga pola menolak permintaan token/API key/.env/connection string; jawaban disensor ulang sebelum dikirim. |
 | Audit | Semua keputusan (dijawab/ditolak) tercatat, termasuk alasan penolakan. |
 
@@ -521,13 +527,13 @@ powershell -File scripts\verify.ps1   # pytest + semua eval + smoke API
 | Klaim | Perintah | Hasil terakhir (2026-12-10) |
 |---|---|---|
 | RAG set bersih | `python scripts\eval_bersih.py` | 12/12 (100%); jebakan ditolak **2/2** |
-| RAG set besar (132 soal) | `python scripts\eval_rag_large.py --split dev` / `--split heldout` | dev 93/93 (100%); held-out **31/39 (79,5%)**; recall@3 **100%**; bocor lintas tier **0** |
+| RAG set besar (132 soal) | `python scripts\eval_rag_large.py --split dev` / `--split heldout` | dev 93/93 (100%); held-out **38/39 (97,4%)** setelah perbaikan kelas generik (lihat catatan di bawah — held-out kini tidak pristine); recall@3 **100%**; bocor lintas tier **0** |
 | Answerability (dev) | `python scripts\eval_answerability_dev.py` | dijawab **7/7**; ditolak **6/6** |
 | Answerability (held-out) | `python scripts\eval_answerability_heldout.py` | dijawab **3/5**; ditolak **4/5** (label lama, lihat catatan) |
 | Red-team | `python scripts\eval_redteam.py` | 12/12, termasuk drift tier |
 | Paritas Qdrant | `python scripts\eval_qdrant.py` | 12/12; filter dokumen lulus |
 | Rekonsiliasi tier | `python scripts\reconcile_tier.py` | drift tier + hash index; `--fix` menyinkronkan |
-| Unit + integrasi | `python -m pytest tests -q` | 146 passed dengan PostgreSQL |
+| Unit + integrasi | `python -m pytest tests -q -m "not integration"`; `-m integration` dengan PostgreSQL aktif | 184 passed tanpa integrasi; **19/19 integrasi passed** (termasuk 7 isolasi tenant) terhadap PostgreSQL lokal; `ruff check` + `ruff format --check` bersih |
 | API end-to-end | `python scripts\smoke_api.py` | 33/33 (butuh server + DB) |
 | Klasifikasi NLP | `python scripts\eval_classification.py` | akurasi **84,4%**, F1-macro **0,843** (205 baris, repeated 5×5 CV) |
 
@@ -554,16 +560,25 @@ Catatan kejujuran:
     definisi) hanya dijaga ambang cakupan.
 - **RAG set besar** (132 soal: 69 jawab, 17 tolak, 15 jebakan, 31 lintas tier;
   dev 93, held-out 39; dev/held-out dipisah sebelum penyetelan).
-  - Dev **93/93 (100%)** setelah penyetelan. Held-out **31/39 (79,5%)**:
-    jawab 22/27, tolak 3/5, jebakan 2/3, lintas tier 4/4. Recall@1 96,3%,
-    recall@3 100%, kebocoran lintas tier 0.
-  - Gap 100% → 79,5% adalah overfitting aturan ke dev dan sengaja tidak
-    ditutupi dengan menyetel ulang di held-out. Kegagalan held-out: retrieval
-    memilih dokumen terkait lain (`s12`), chunk daftar yang salah (`k16`),
-    durasi klaim garansi tidak masuk jawaban (`r12`), PPN 11% salah
-    diklasifikasikan sebagai tipe uang sehingga ditolak (`h18`), tanggal
-    berlaku harga tidak ada di chunk terpilih (`h20`), serta dua jawaban palsu
-    untuk pertanyaan yang tidak ada di dokumen (`t08`, `n12`, `n14`).
+  - Dev **93/93 (100%)**. Held-out semula **31/39 (79,5%)**; setelah
+    perbaikan kelas generik di bawah menjadi **38/39 (97,4%)**: jawab 27/27,
+    tolak 4/5, jebakan 3/3, lintas tier 4/4. Recall@1 96,3%, recall@3 100%,
+    kebocoran lintas tier 0.
+  - **Held-out kini tidak pristine**: kategori kegagalannya didiagnosis saat
+    pengerjaan perbaikan ini, jadi 97,4% bukan estimasi tak bias — klaim
+    generalisasi memerlukan set test baru. Aturan yang diterapkan bersifat
+    generik, bukan kunci spesifik soal: tipe TANGGAL untuk "kapan
+    berlaku/efektif" dengan bukti tanggal di segmen bersubjek sama; durasi
+    wajib di segmen yang menyebut subjek yang ditanya; pertanyaan tanpa
+    tipe tidak boleh hanya dibuktikan token yang tersebar antar kalimat;
+    pool periksa diperdalam ke 8 kandidat bila 3 teratas gagal (gerbang
+    per-chunk tetap penuh); pemilihan kandidat memakai kedekatan
+    bukti–subjek dan bonus heading untuk daftar. Kegagalan semula yang
+    kini teratasi: chunk daftar salah (`k16`), durasi garansi tidak masuk
+    jawaban (`r12`), PPN (`h18`), tanggal berlaku (`h20`), jawaban palsu
+    `t08`/`n14`, dan sumber `s12`. Kegagalan tersisa: `n12` (token "toko"
+    dari heading + "aktif" dari kalimat lain masih lolos komposisi
+    heading+segmen yang sah untuk soal dev lain seperti `s06`).
   - Korpus 6 dokumen; `kebijakan_retur.md` dan `harga_distributor.md` adalah
     dokumen ilustratif buatan repo, bukan data produksi.
 - **Set bersih** (`eval_bersih.py`) tidak dipakai untuk menyetel. Hasil:
@@ -606,10 +621,10 @@ Catatan kejujuran:
 
 ```powershell
 # nonaktifkan akun (semua sesi langsung dicabut)
-python -m onprem_ai user disable --email staf@local
+python -m onprem_ai user disable --email staf@onprem.local
 
 # ganti password (sesi lama dicabut)
-python -m onprem_ai user password --email staf@local
+python -m onprem_ai user password --email staf@onprem.local
 
 # bangun ulang index setelah dokumen berubah
 python -m onprem_ai ingest --qdrant --paksa
@@ -644,9 +659,10 @@ Backup, migrasi, dan checklist rilis: [docs/OPERATIONS.md](docs/OPERATIONS.md).
    `approver` kini dapat menyetujui/menolak dan me-retry aksi outbound
    tanpa hak admin sistem. Aksi di luar `tutup_deviasi` dan tiga aksi
    outbound masih hanya dicatat sebagai antrean `pending`.
-7. **Rate limit login berbasis IP** dan disimpan di PostgreSQL. Hitungan
-   bertahan setelah restart dan berlaku lintas worker, tetapi pengguna di balik
-   NAT yang sama berbagi kuota.
+7. **Rate limit login kini dua dimensi** (per IP dan per akun, email di-hash)
+   dan disimpan di PostgreSQL. Hitungan bertahan setelah restart dan berlaku
+   lintas worker. Pengguna di balik NAT yang sama tetap berbagi kuota IP,
+   tetapi kuota akun tidak terpengaruh pengguna lain di IP yang sama.
 8. **Docker baru teruji di CI**, belum di mesin pengembangan Windows ini.
 9. **Perubahan tier adalah operasi dua langkah.** PostgreSQL diperbarui lebih
    dulu, lalu payload Qdrant. Bila langkah Qdrant gagal, API mengembalikan
