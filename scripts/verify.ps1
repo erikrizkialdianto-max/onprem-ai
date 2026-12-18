@@ -14,7 +14,11 @@ param(
     [switch]$WithApi
 )
 
-$ErrorActionPreference = "Stop"
+# Python/qdrant dapat mencetak peringatan destructor ke stderr saat interpreter
+# berhenti. Di PowerShell 5.1, stderr dari native command dengan EAP=Stop
+# dianggap error terminating walau exit code 0; verifikasi memakai exit code
+# dan pola keluaran, jadi EAP dibuat Continue.
+$ErrorActionPreference = "Continue"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
@@ -55,8 +59,9 @@ Write-Host ("API    : {0}" -f $(if ($apiJalan) { "berjalan (8788)" } else { "tid
 Write-Host "`n--- pytest ---"
 $keluaran = & python -m pytest tests -q 2>&1
 $kode = $LASTEXITCODE
-$ringkas = ($keluaran | Select-Object -Last 1)
-Baca-BarisTerakhir $keluaran 5
+$ringkas = ($keluaran | Where-Object { "$_" -match "\d+ (passed|failed|error)" } | Select-Object -Last 1)
+if (-not $ringkas) { $ringkas = ($keluaran | Select-Object -Last 1) }
+Baca-BarisTerakhir ($keluaran | Where-Object { "$_" -notmatch 'Exception ignored|Traceback|File|ImportError|sys\.meta_path|^\s*$' }) 5
 Catat "pytest" ($kode -eq 0) $ringkas
 
 # --- 2. Set uji bersih -----------------------------------------------------
@@ -65,8 +70,9 @@ $keluaran = & python scripts\eval_bersih.py 2>&1
 $teks = $keluaran -join "`n"
 $akurasi = if ($teks -match "Akurasi jawaban\s*:\s*([\d.]+%[^\r\n]*)") { $Matches[1] } else { "tidak terbaca" }
 $tolak = if ($teks -match "Penolakan benar\s*:\s*([\d.]+%[^\r\n]*)") { $Matches[1] } else { "tidak terbaca" }
+$bersihLulus = ($teks -match "Akurasi jawaban\s*:\s*100\.0%") -and ($teks -match "Penolakan benar\s*:\s*100\.0%")
 Baca-BarisTerakhir $keluaran 4
-Catat "RAG set bersih" ($teks -match "Akurasi jawaban\s*:\s*91\.7%") "akurasi $akurasi; jebakan ditolak $tolak"
+Catat "RAG set bersih" $bersihLulus "akurasi $akurasi; jebakan ditolak $tolak"
 
 # --- 3. Red-team (butuh akses eksklusif ke storage/qdrant) -----------------
 if ($apiJalan) {
@@ -78,7 +84,7 @@ else {
     $teks = $keluaran -join "`n"
     $total = if ($teks -match "Total lulus\s*:\s*(\d+/\d+)") { $Matches[1] } else { "tidak terbaca" }
     Baca-BarisTerakhir $keluaran 4
-    Catat "Red-team" ($teks -match "Total lulus\s*:\s*11/11") $total
+    Catat "Red-team" ($teks -match "Total lulus\s*:\s*(11/11|12/12)") $total
 }
 
 # --- 4. Qdrant (opsional) --------------------------------------------------

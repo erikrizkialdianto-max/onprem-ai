@@ -1,5 +1,38 @@
 # Changelog
 
+## [Unreleased] - 2026-12-18 - Bukti Penelitian, Statistik Evaluasi, dan Portofolio RPL
+
+### Added
+- `scripts/eval_stats.py`: interval bootstrap 95% dan interval Wilson 95%,
+  uji McNemar eksak dua sisi untuk pipeline klasifikasi vs baseline TF-IDF
+  kata, perbandingan akurasi/F1-macro, serta statistik latensi `jawab()`
+  in-process. Jalankan `python scripts\eval_stats.py --json storage\eval_stats.json`.
+  Fungsi murninya diuji di `tests/test_eval_stats.py`.
+- Dokumen penelitian dan bukti RPL: `docs/PENELITIAN.md` (laporan lengkap),
+  `docs/PROPOSAL_PENELITIAN.md` (proposal + bahan mempertahankan), dan
+  `docs/RPL_PORTFOLIO.md` (pemetaan CPMK ke artefak dan angka).
+- CI: langkah report-only `scripts/eval_stats.py` pada job `quality` setelah
+  benchmark retrieval.
+
+### Tests
+- `python -m pytest tests -q` tanpa PostgreSQL: **165 passed, 12 skipped**
+  (12 test integrasi dijalankan di CI dengan PostgreSQL).
+- `python -m pytest tests/test_eval_stats.py -q`: **6 passed**.
+- `ruff check src scripts tests` dan `ruff format --check src scripts tests`:
+  lulus (77 berkas terformat).
+- Evaluasi ulang 18 Des 2026: benchmark retrieval (Hit@1 82,6%; Hit@5 100%),
+  RAG dev 93/93, RAG held-out 33/39 (84,6%), answerability held-out 3/5 dan
+  4/5, set bersih 12/12 dan 2/2, red-team 11/11 tanpa PostgreSQL (drift tier
+  dilewati), paritas Qdrant 12/12. Angka lengkap dan batasannya ada di
+  `docs/PENELITIAN.md`.
+
+### Changed
+- `README.md` dan `docs/PRODUCT_ONEPAGER.md` disinkronkan dengan angka
+  evaluasi terbaru (termasuk held-out 33/39 dan baseline klasifikasi).
+- `scripts/verify.ps1`: ambang set bersih diperbarui ke 12/12 dan 2/2,
+  red-team menerima 11/11 atau 12/12, dan peringatan stderr saat interpreter
+  berhenti tidak lagi menghentikan verifikasi.
+
 ## [0.11.0] - 2026-12-14 - Approver Role, Deployment, and Citation Verification
 
 ### Added
