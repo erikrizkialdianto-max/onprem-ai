@@ -1,5 +1,44 @@
 # Changelog
 
+## [Tidak dirilis] - Hardening sesi/login dan perbaikan kelas kegagalan RAG
+
+### Added
+- Rate limit login dua dimensi: per IP **dan** per akun (`LOGIN_MAX_GAGAL_PER_IP`,
+  `LOGIN_MAX_GAGAL_PER_AKUN`, `LOGIN_JENDELA_DETIK`). Email disimpan sebagai
+  SHA-256 (`login_failure.email_hash`); sukses hanya menghapus pasangan
+  (IP, akun). IP klien dari `X-Forwarded-For`/`X-Real-IP` hanya bila
+  `TRUST_PROXY_HEADERS` aktif. Logika penjaga dipindah ke `auth/login_guard.py`.
+- Manajemen sesi: `GET /auth/sessions` dan `DELETE /auth/sessions/{id}`
+  (hanya milik sendiri, 404 generik untuk milik orang lain) serta
+  `maintenance session-retention` (dry-run default).
+- Halaman form login `GET /login`: email/password → token (sessionStorage),
+  panel akun + tabel RBAC per role, tanya dokumen, daftar/cabut sesi, logout.
+- Suite integrasi isolasi tenant (`tests/test_tenant_isolation_integration.py`):
+  nama file sama di dua tenant, perubahan tier, audit, sesi, dan kegagalan
+  login per akun tidak bocor lintas tenant/akun.
+- Tipe jawaban TANGGAL yang ditegakkan untuk pertanyaan kapan berlaku/efektif,
+  dengan bukti tanggal di segmen yang menyebut subjek yang sama.
+
+### Changed
+- Gerbang answerability: durasi kini wajib berada di segmen yang menyebut
+  subjek pertanyaan; untuk pertanyaan tanpa tipe, token bukti tidak boleh
+  hanya tersebar antar kalimat. Pemilihan kandidat memakai kedekatan
+  bukti–subjek (durasi/tanggal/persen) dan bonus heading (daftar).
+- Retrieval memperdalam pool periksa ke 8 kandidat bila 3 teratas belum ada
+  yang lolos gerbang (gerbang per-chunk dan veto akhir tetap penuh).
+
+### Tests / evaluasi
+- `pytest -m "not integration"`: 184 passed. Seluruh 19 test integrasi
+  (termasuk 7 isolasi tenant baru) juga diverifikasi lulus terhadap
+  PostgreSQL embedded lokal; di CI berjalan terhadap PostgreSQL/Qdrant
+  service.
+- Dev set besar tetap 93/93; set bersih 12/12 + jebakan 2/2.
+- Held-out diukur ulang menjadi 38/39. Catatan kejujuran: held-out kini
+  **tidak pristine** untuk perubahan ini karena kategori kegagalannya
+  didiagnosis saat pengerjaan; aturan diturunkan dari kelas generik
+  (tanggal berlaku, durasi beda kalimat, bukti tersebar), bukan kunci
+  spesifik soal. Klaim tak bias memerlukan set test baru.
+
 ## [0.11.0] - 2026-12-14 - Approver Role, Deployment, and Citation Verification
 
 ### Added

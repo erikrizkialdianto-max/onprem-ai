@@ -268,11 +268,15 @@ CREATE TABLE IF NOT EXISTS login_failure (
     id   BIGSERIAL PRIMARY KEY,
     ip   TEXT NOT NULL,
     ts   TIMESTAMPTZ NOT NULL DEFAULT now(),
-    tenant_id TEXT NOT NULL DEFAULT 'default'
+    tenant_id TEXT NOT NULL DEFAULT 'default',
+    -- SHA-256 email ternormalisasi (bukan email mentah) untuk batas per akun.
+    email_hash TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_login_failure_ip_ts
     ON login_failure (ip, ts);
+-- Index email_hash dibuat setelah ALTER di bawah: pada database lama kolom
+-- itu belum ada saat CREATE TABLE IF NOT EXISTS dilewati.
 
 -- --- Token bucket lintas worker (MCP / agen) --------------------------------
 -- Disimpan di PostgreSQL supaya kuota berlaku lintas proses dan bertahan
@@ -359,6 +363,9 @@ ALTER TABLE quotation           ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL
 ALTER TABLE appointment         ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
 ALTER TABLE outbound_delivery   ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
 ALTER TABLE login_failure       ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE login_failure       ADD COLUMN IF NOT EXISTS email_hash TEXT;
+CREATE INDEX IF NOT EXISTS idx_login_failure_email_ts
+    ON login_failure (email_hash, ts);
 
 -- --- Migrasi kunci unik multi-tenant ---------------------------------------
 -- Satu instance boleh melayani beberapa tenant. Nama dokumen dan nomor

@@ -33,6 +33,45 @@ def test_durasi_berangka_subjek_lain_ditolak():
     assert a.periksa("Berapa lama garansi produk?", [konteks]) is not None
 
 
+def test_durasi_subjek_beda_kalimat_ditolak():
+    # "garansi" ada di chunk, tetapi angka durasinya milik retur. Bukti
+    # durasi harus berada di segmen yang menyebut subjek yang ditanya.
+    konteks = (
+        "Retur diterima maksimal 7 hari sejak pembelian. "
+        "Barang rusak dapat diproses sebagai klaim garansi."
+    )
+    assert a.periksa("Berapa lama klaim garansi diproses?", [konteks]) is not None
+
+
+def test_durasi_subjek_satu_kalimat_diterima():
+    konteks = "Klaim garansi diproses paling lama 14 hari kerja sejak laporan masuk."
+    assert a.periksa("Berapa lama klaim garansi diproses?", [konteks]) is None
+
+
+def test_tanggal_berlaku_butuh_tanggal_di_konteks():
+    konteks = "Harga berlaku 1 Januari sampai 31 Maret 2027, belum termasuk PPN."
+    assert a.periksa("Sampai kapan daftar harga berlaku?", [konteks]) is None
+
+
+def test_tanggal_berlaku_tanpa_tanggal_ditolak():
+    konteks = "Dokumen ini hanya untuk distributor terdaftar."
+    alasan = a.periksa("Sampai kapan daftar harga berlaku?", [konteks])
+    assert alasan is not None
+
+
+def test_bukti_tersebar_antar_kalimat_ditolak_untuk_pertanyaan_umum():
+    konteks = (
+        "Keluarkan prospek dari pipeline aktif. "
+        "Toko dapat ditinjau ulang setelah tiga bulan."
+    )
+    assert a.periksa("Berapa jumlah toko aktif saat ini?", [konteks]) is not None
+
+
+def test_bukti_satu_kalimat_diterima_untuk_pertanyaan_umum():
+    konteks = "Jumlah toko aktif dicatat di dashboard setiap minggu."
+    assert a.periksa("Berapa jumlah toko aktif saat ini?", [konteks]) is None
+
+
 def test_durasi_berangka_tanpa_subjek_spesifik_tetap_lolos():
     # Batas yang didokumentasikan: pertanyaan tanpa subjek kata benda masih
     # memakai bukti durasi berangka di konteks mana pun.

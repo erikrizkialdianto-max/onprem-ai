@@ -57,3 +57,17 @@ def bersihkan_audit(
         "terhapus": terhapus,
         "diterapkan": bool(apply),
     }
+
+
+def bersihkan_sesi(umur_hari: int = 30, *, apply: bool = False) -> dict:
+    """Hitung/hapus sesi kedaluwarsa atau sudah dicabut yang basi.
+
+    SQL-nya milik repository (satu sumber); fungsi ini hanya gerbang
+    perawatan terjadwal dengan pola dry-run yang sama seperti audit.
+    """
+    if umur_hari < 1:
+        raise ValueError("retensi sesi minimal 1 hari")
+    from onprem_ai.db import repository
+
+    hasil = repository.bersihkan_sesi_usang(umur_hari, apply=apply)
+    return {"hari": umur_hari, **hasil}

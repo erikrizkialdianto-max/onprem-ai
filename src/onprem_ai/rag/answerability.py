@@ -12,8 +12,9 @@ karena urutan chunk sudah benar; yang salah adalah *kelayakan jawab*.
 
 Pendekatan (dua lapis, tanpa model):
 
-1. TIPE JAWABAN -> uang, persen, durasi, orang. Konteks harus memuat bukti
-   bertipe itu (angka rupiah, persentase, satuan waktu, nama diri).
+1. TIPE JAWABAN -> uang, persen, durasi, tanggal, orang. Konteks harus
+   memuat bukti bertipe itu (angka rupiah, persentase, satuan waktu,
+   tanggal kalender, nama diri) di segmen yang sama dengan subjeknya.
 
 2. KECOCOKAN ENTITAS -> token penting pertanyaan (nama produk, ukuran,
    kuantitas, kata domain) harus muncul di konteks. Untuk pertanyaan uang,
@@ -32,11 +33,13 @@ Batas jujur:
 
 from __future__ import annotations
 
+import math
 import re
 
 UANG = "uang"
 PERSEN = "persen"
 DURASI = "durasi"
+TANGGAL = "tanggal"
 ORANG = "orang"
 
 _MONEY_NOUN = (
@@ -67,6 +70,33 @@ _POLA_FREKUENSI = re.compile(
     r"setahun|sehari)\b",
     re.I,
 )
+_BULAN = (
+    "januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|"
+    "november|desember"
+)
+# Tanggal kalender Indonesia/ISO/numerik. Tahun telanjang ("tahun 2027")
+# sengaja tidak dihitung: terlalu mudah muncul tanpa menjawab "sampai kapan".
+_POLA_TANGGAL = re.compile(
+    rf"\b\d{{1,2}}\s+(?:{_BULAN})\s+\d{{2,4}}\b"
+    rf"|\b(?:{_BULAN})\s+\d{{4}}\b"
+    r"|\b\d{4}-\d{2}-\d{2}\b"
+    r"|\b\d{1,2}/\d{1,2}/\d{2,4}\b",
+    re.I,
+)
+_KATA_WAKTU = {
+    "detik",
+    "menit",
+    "jam",
+    "hari",
+    "minggu",
+    "bulan",
+    "tahun",
+    "seberapa",
+    "kapan",
+    "sampai",
+    "sejak",
+    "tanggal",
+}
 
 # Satuan yang bisa muncul di pertanyaan tanpa angka ("per kilogram").
 _POLA_SATUAN = re.compile(
@@ -504,6 +534,16 @@ def jenis_jawaban(pertanyaan: str) -> str | None:
         r"\bberapa\b.*\b(?:persen|persentase|ppn)\b|\b(?:persentase|ppn)\b", q
     ):
         return PERSEN
+    # TANGGAL ketat hanya untuk pertanyaan keabsahan/tanggal efektif.
+    # "Sampai kapan data bertahan?" adalah pertanyaan durasi dan sah dijawab
+    # batas kualitatif ("sampai cache dibersihkan"), bukan tanggal kalender.
+    if re.search(
+        r"\bkapan\b.*\b(?:berlaku|berakhir|efektif|dimulai|ditetapkan|"
+        r"dibuat|diterbitkan|selesai|jatuh\s+tempo)\b"
+        r"|\btanggal\s+berapa\b|\bsejak\s+kapan\b|\bberapa\s+tanggal\b",
+        q,
+    ):
+        return TANGGAL
     if re.search(r"\bseberapa\s+sering\b", q):
         return DURASI
     if re.search(
@@ -562,6 +602,87 @@ def _uang_untuk(pertanyaan: str, teks: str, judul: str = "") -> bool:
         if _cakupan(pertanyaan, f"{judul} {seg}") >= _AMBANG_CAKUPAN:
             return True
     return False
+
+
+def _subjek_pertanyaan(pertanyaan: str) -> list[str]:
+    """Token isi pertanyaan di luar kata tanya/waktu: subjek yang ditanya.
+
+    "Berapa lama klaim garansi diproses?" -> [klaim, garansi, diproses].
+    Dipakai menuntut bukti bertipe berada di segmen yang menyebut subjek
+    yang sama, bukan durasi/tanggal milik hal lain di chunk yang sama.
+    """
+    return [t for t in _token(pertanyaan) if t not in _KATA_WAKTU and not t.isdigit()]
+
+
+def _bukti_dengan_subjek(pertanyaan, teks, judul, pola_list) -> bool:
+    """Ada segmen berpola bukti yang juga menyebut subjek pertanyaan.
+
+    Judul ikut dihitung sebagai konteks segmen: pada baris tabel, subjek
+    sering hanya ada di heading ("Masa Garansi: | Produk | 14 hari |").
+    Tanpa subjek yang bisa diekstrak, perilaku lama dipertahankan (pola
+    di segmen mana pun cukup).
+    """
+    subjek = _subjek_pertanyaan(pertanyaan)
+    for seg in _segmen(teks):
+        if not any(p.search(seg) for p in pola_list):
+            continue
+        if not subjek:
+            return True
+        kata_seg = set(_token(f"{judul} {seg}"))
+        if any(_cocok_teks(s, kata_seg) for s in subjek):
+            return True
+    return False
+
+
+def _durasi_untuk(pertanyaan: str, teks: str, judul: str = "") -> bool:
+    return _bukti_dengan_subjek(
+        pertanyaan,
+        teks,
+        judul,
+        [_POLA_DURASI, _POLA_DURASI_KUALITATIF, _POLA_FREKUENSI],
+    )
+
+
+def _tanggal_untuk(pertanyaan: str, teks: str, judul: str = "") -> bool:
+    return _bukti_dengan_subjek(pertanyaan, teks, judul, [_POLA_TANGGAL])
+
+
+def jarak_bukti_terdekat(pertanyaan: str, teks: str) -> int:
+    """Jarak token terdekat antara bukti bertipe dan subjek di segmen sama.
+
+    "Klaim garansi diproses maksimal 14 hari kerja" berjarak kecil;
+    "Setelah lewat 7 hari, barang ... diproses sebagai klaim garansi"
+    berjarak lebih besar. Dipakai memilih di antara kandidat yang sama-sama
+    lolos gerbang untuk pertanyaan bertipe. Inf bila tidak ada bukti.
+    """
+    pola_list = [_POLA_DURASI, _POLA_TANGGAL, _POLA_PERSEN]
+    subjek = _subjek_pertanyaan(pertanyaan)
+    terbaik = math.inf
+    for seg in _segmen(teks):
+        seg_rendah = seg.lower()
+        token = [
+            (m.group(0), m.start(), m.end())
+            for m in re.finditer(r"[A-Za-z0-9]+", seg_rendah)
+        ]
+        if not token:
+            continue
+        indeks_bukti = set()
+        for pola in pola_list:
+            for cocok in pola.finditer(seg):
+                for i, (_, awal, akhir) in enumerate(token):
+                    if awal < cocok.end() and akhir > cocok.start():
+                        indeks_bukti.add(i)
+        if not indeks_bukti:
+            continue
+        indeks_subjek = {
+            i
+            for i, (kata, _, _) in enumerate(token)
+            if any(_cocok(s, kata) for s in subjek)
+        }
+        for i in indeks_bukti:
+            for j in indeks_subjek:
+                terbaik = min(terbaik, abs(i - j))
+    return int(terbaik) if terbaik != math.inf else 10**9
 
 
 def periksa(pertanyaan: str, konteks: list[str], judul: str = "") -> str | None:
@@ -623,6 +744,24 @@ def periksa(pertanyaan: str, konteks: list[str], judul: str = "") -> str | None:
         cocok = [t for t in tokens_q if _cocok_teks(t, teks_kata)]
         if len(tokens_q) >= 2 and len(cocok) < 2:
             return "kecocokan entitas rendah (hanya satu kata umum cocok)"
+        if len(cocok) >= 2:
+            # Bukti tidak boleh hanya tersebar: dua token yang cocok harus
+            # muncul bersama dalam satu segmen (heading chunk dihitung
+            # sebagai konteks segmennya, karena heading adalah ruang
+            # lingkup bagian — mis. langkah "sampel fisik bila ada produk
+            # baru" di bawah heading "Persiapan sebelum kunjungan").
+            # Tanpa aturan ini, "jumlah toko aktif" lolos dari chunk yang
+            # memuat "toko" dan "aktif" di kalimat yang sama sekali berbeda.
+            kata_judul = set(_token(judul))
+            if not any(
+                sum(1 for t in cocok if _cocok_teks(t, kata_judul | set(_token(seg))))
+                >= 2
+                for seg in _segmen(teks)
+            ):
+                return (
+                    "bukti pertanyaan tersebar antar kalimat tanpa "
+                    "segmen yang memuatnya bersama"
+                )
 
     if tipe == PERSEN:
         segmen = [s for s in _segmen(teks) if _POLA_PERSEN.search(s)]
@@ -630,13 +769,15 @@ def periksa(pertanyaan: str, konteks: list[str], judul: str = "") -> str | None:
             return "konteks tidak memuat angka persentase"
         return None
     if tipe == DURASI:
-        if not any(
-            _POLA_DURASI.search(s)
-            or _POLA_DURASI_KUALITATIF.search(s)
-            or _POLA_FREKUENSI.search(s)
-            for s in _segmen(teks)
-        ):
-            return "konteks tidak memuat bukti durasi (angka atau batas waktu)"
+        if not _durasi_untuk(pertanyaan, teks, judul):
+            return (
+                "konteks tidak memuat bukti durasi untuk subjek yang ditanya "
+                "(angka atau batas waktu pada subjek yang sama)"
+            )
+        return None
+    if tipe == TANGGAL:
+        if not _tanggal_untuk(pertanyaan, teks, judul):
+            return "konteks tidak memuat tanggal untuk subjek yang ditanya"
         return None
     return None
 

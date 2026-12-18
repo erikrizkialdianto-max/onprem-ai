@@ -5,8 +5,9 @@ Jalankan:  python -m onprem_ai serve
 Dokumentasi interaktif: http://127.0.0.1:8788/docs
 
 Aturan akses:
-- /health                      publik
-- /auth/login                  publik (dibatasi 5 kegagalan/menit per IP)
+- /health, /login, /demo       publik (halaman statis)
+- /auth/login                  publik (dibatasi 5 kegagalan/menit per IP dan
+                               per akun; lihat auth/login_guard.py)
 - /auth/me, /auth/logout       butuh Bearer token
 - /ask, /classify, /documents  butuh Bearer token
 - /audit                       hanya role admin
@@ -28,25 +29,22 @@ from psycopg import errors as pg_errors
 from pydantic import BaseModel, Field
 
 from onprem_ai import __version__, settings
+from onprem_ai.auth import login_guard
 from onprem_ai.auth import service as auth
 from onprem_ai.compliance import approval
 from onprem_ai.compliance import service as compliance
 from onprem_ai.db import connection, repository
 from onprem_ai.nlp import model as nlp
 from onprem_ai.outbound import executor as outbound
-from onprem_ai.rag import acl, answer, generate, store
+from onprem_ai.rag import acl, answer, generate, retrieval, store
 
-BATAS_LOGIN = 5
-JENDELA_LOGIN = 60  # detik
+BATAS_LOGIN = settings.LOGIN_MAX_GAGAL_PER_IP
+BATAS_LOGIN_AKUN = settings.LOGIN_MAX_GAGAL_PER_AKUN
+JENDELA_LOGIN = settings.LOGIN_JENDELA_DETIK  # detik
 
-
-def _login_diizinkan(ip):
-    """Batasi hanya percobaan GAGAL; login sukses tidak menghabiskan kuota.
-
-    Hitungan ada di tabel `login_failure`, bukan memori proses, sehingga
-    bertahan setelah restart dan sama di semua worker.
-    """
-    return repository.jumlah_gagal_login(ip, JENDELA_LOGIN) < BATAS_LOGIN
+# Implementasi di layer auth; alias dipertahankan untuk kompatibilitas.
+_ip_klien = login_guard.ip_klien
+_login_diizinkan = login_guard.login_diizinkan
 
 
 @asynccontextmanager
@@ -61,6 +59,13 @@ async def lifespan(app):
             "Jalankan database lalu: python -m onprem_ai db migrate"
         )
     acl.set_tier_map(repository.dokumen_tier())
+    # Hangatkan index+model embedding sekarang, bukan pada pertanyaan
+    # pertama. Kegagalan tidak menggagalkan startup: /health tetap jujur
+    # soal kesiapan dan retrieve akan mencoba lagi.
+    try:
+        retrieval.hangatkan()
+    except Exception:
+        pass
     yield
     store.tutup()
 
@@ -169,6 +174,13 @@ def _tenant(user):
 
 
 DEMO_UI = Path(__file__).parent / "static" / "demo.html"
+LOGIN_UI = Path(__file__).parent / "static" / "login.html"
+
+
+@app.get("/login", include_in_schema=False)
+def login_page():
+    """Form login + panel RBAC (HTML statis, tanpa CDN/bundler)."""
+    return FileResponse(LOGIN_UI, media_type="text/html")
 
 
 @app.get("/demo", include_in_schema=False)
@@ -197,8 +209,8 @@ def health():
 
 @app.post("/auth/login")
 def login(body: LoginBody, request: Request):
-    ip = request.client.host if request.client else "?"
-    if not _login_diizinkan(ip):
+    ip = _ip_klien(request)
+    if not _login_diizinkan(ip, body.email):
         raise HTTPException(
             status_code=429,
             detail="Terlalu banyak percobaan login. Coba lagi sebentar.",
@@ -210,9 +222,9 @@ def login(body: LoginBody, request: Request):
         user_agent=request.headers.get("user-agent"),
     )
     if not sesi:
-        repository.catat_gagal_login(ip)
+        repository.catat_gagal_login(ip, body.email)
         raise HTTPException(status_code=401, detail="Email atau password salah.")
-    repository.hapus_gagal_login(ip)
+    repository.hapus_gagal_login(ip, body.email)
     return {"ok": True, **sesi}
 
 
@@ -232,6 +244,42 @@ def me(user=Depends(pengguna_sekarang)):
         "tenant_id": _tenant(user),
         "expires_at": user["expires_at"],
     }
+
+
+@app.get("/auth/sessions")
+def sesi_saya(request: Request, user=Depends(pengguna_sekarang)):
+    """Daftar sesi aktif milik sendiri (manajemen perangkat).
+
+    `sesi_ini` menandai token yang sedang dipakai. Hash token tidak pernah
+    dikembalikan: cukup id sesi untuk pencabutan lewat DELETE.
+    """
+    token_ini = _token(request)
+    hash_ini = auth._hash_token(token_ini) if token_ini else None
+    daftar = []
+    for sesi in repository.daftar_sesi_aktif(user["id"]):
+        daftar.append(
+            {
+                "id": sesi["id"],
+                "created_at": sesi["created_at"].isoformat(timespec="seconds")
+                if sesi.get("created_at")
+                else None,
+                "expires_at": sesi["expires_at"].isoformat(timespec="seconds")
+                if sesi.get("expires_at")
+                else None,
+                "ip": sesi.get("ip"),
+                "user_agent": sesi.get("user_agent"),
+                "sesi_ini": bool(hash_ini and sesi.get("token_hash") == hash_ini),
+            }
+        )
+    return {"ok": True, "sesi": daftar}
+
+
+@app.delete("/auth/sessions/{session_id}")
+def cabut_sesi_saya(session_id: int, user=Depends(pengguna_sekarang)):
+    """Cabut satu sesi milik sendiri. Id milik orang lain = 404 generik."""
+    if not repository.cabut_sesi_pengguna(user["id"], session_id):
+        raise HTTPException(status_code=404, detail="Sesi tidak ditemukan.")
+    return {"ok": True, "pesan": "Sesi dicabut."}
 
 
 @app.get("/documents")

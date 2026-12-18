@@ -79,6 +79,19 @@ HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8788"))
 SESSION_TTL_HOURS = int(os.environ.get("SESSION_TTL_HOURS", "8"))
 MIN_PASSWORD_LENGTH = int(os.environ.get("MIN_PASSWORD_LENGTH", "10"))
+# Batas kegagalan login: dua dimensi sekaligus — per IP (menahan credential
+# stuffing dari satu sumber) dan per akun (menahan serangan terdistribusi
+# terhadap satu email, dan tetap membatasi akun walau IP berganti).
+LOGIN_MAX_GAGAL_PER_IP = int(os.environ.get("LOGIN_MAX_GAGAL_PER_IP", "5"))
+LOGIN_MAX_GAGAL_PER_AKUN = int(os.environ.get("LOGIN_MAX_GAGAL_PER_AKUN", "5"))
+LOGIN_JENDELA_DETIK = int(os.environ.get("LOGIN_JENDELA_DETIK", "60"))
+# Hanya nyalakan bila API berada di belakang reverse proxy tepercaya yang
+# menimpa header ini. Default mati: X-Forwarded-For dari klien tidak dipercaya.
+TRUST_PROXY_HEADERS = os.environ.get("TRUST_PROXY_HEADERS", "").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+}
 AUDIT_RETENTION_DAYS = int(os.environ.get("AUDIT_RETENTION_DAYS", "365"))
 
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")

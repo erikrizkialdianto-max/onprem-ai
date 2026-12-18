@@ -7,7 +7,7 @@ CLI tunggal: python -m onprem_ai <perintah>
   predict      klasifikasi satu teks
   db migrate   buat/ubah skema + seed metadata dokumen
   user ...     kelola akun (create/list/disable/password)
-  maintenance  perawatan terjadwal (audit-retention)
+  maintenance  perawatan terjadwal (audit-retention, session-retention)
   mcp          jalankan MCP server (stdio/HTTP) untuk agen lokal
 """
 
@@ -147,8 +147,22 @@ def cmd_mcp(args):
 def cmd_maintenance(args):
     from onprem_ai import maintenance
 
+    if args.aksi == "session-retention":
+        hasil = maintenance.bersihkan_sesi(args.days, apply=args.apply)
+        if args.json:
+            print(json.dumps(hasil, indent=2, ensure_ascii=False))
+        elif hasil["diterapkan"]:
+            print(f"Retensi sesi diterapkan: {hasil['terhapus']} baris dihapus.")
+        else:
+            print(
+                f"Dry-run retensi sesi: {hasil['kandidat']} sesi basi. "
+                "Tambahkan --apply untuk menghapus."
+            )
+        return 0
     if args.aksi != "audit-retention":
-        raise SystemExit("Perintah maintenance yang tersedia: audit-retention")
+        raise SystemExit(
+            "Perintah maintenance yang tersedia: audit-retention, session-retention"
+        )
     hasil = maintenance.bersihkan_audit(
         args.days,
         apply=args.apply,
@@ -304,6 +318,14 @@ def bangun_parser():
     mr.add_argument("--apply", action="store_true")
     mr.add_argument("--json", action="store_true")
     mr.set_defaults(func=cmd_maintenance)
+    ms = sm.add_parser(
+        "session-retention",
+        help="hitung/hapus sesi kedaluwarsa/dicabut melewati retensi",
+    )
+    ms.add_argument("--days", type=int, default=30)
+    ms.add_argument("--apply", action="store_true")
+    ms.add_argument("--json", action="store_true")
+    ms.set_defaults(func=cmd_maintenance)
 
     s = sub.add_parser("user", help="kelola akun")
     su = s.add_subparsers(dest="aksi", required=True)

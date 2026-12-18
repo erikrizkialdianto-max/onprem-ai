@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OnPrem AI — Login</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { margin: 0; padding: 2rem 1rem; display: flex; justify-content: center; }
+  main { width: min(42rem, 100%); }
+  h1 { font-size: 1.4rem; margin-bottom: .25rem; }
+  h2 { font-size: 1.05rem; margin-top: 0; }
+  .sub { opacity: .75; margin-top: 0; }
+  .card { border: 1px solid #8884; border-radius: .6rem; padding: 1rem 1.25rem; margin: 1rem 0; }
+  label { display: block; margin: .6rem 0 .2rem; font-size: .9rem; }
+  input[type="email"], input[type="password"], input[type="text"] {
+    width: 100%; box-sizing: border-box; padding: .5rem; border-radius: .4rem;
+    border: 1px solid #8888; background: transparent; color: inherit;
+  }
+  button { padding: .5rem 1rem; border-radius: .4rem; border: 1px solid #8888;
+    background: #2563eb; color: #fff; cursor: pointer; margin-top: .8rem; }
+  button.secondary { background: transparent; color: inherit; }
+  button.danger { background: transparent; color: #dc2626; border-color: #dc262688; padding: .2rem .6rem; margin-top: 0; }
+  .pesan { min-height: 1.2em; color: #dc2626; }
+  .ok { color: #16a34a; }
+  .baris { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
+  .pill { display: inline-block; padding: .1rem .6rem; border-radius: 1rem;
+    border: 1px solid #8888; font-size: .85rem; }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+  th, td { border: 1px solid #8884; padding: .35rem .5rem; text-align: left; }
+  tr.aktif td { background: #2563eb22; font-weight: 600; }
+  .muted { opacity: .7; font-size: .9rem; }
+  a { color: #2563eb; }
+  .sesi { display: flex; justify-content: space-between; gap: 1rem; padding: .4rem 0;
+    border-bottom: 1px solid #8883; font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>OnPrem AI — Login</h1>
+  <p class="sub">Masuk dengan akun lokal. Role menentukan tier dan hak akses (RBAC) Anda.</p>
+
+  <section class="card" id="kartu-login">
+    <h2>Masuk</h2>
+    <form id="form-login">
+      <label for="email">Email</label>
+      <input type="email" id="email" autocomplete="username" required>
+      <label for="password">Password</label>
+      <input type="password" id="password" autocomplete="current-password" required>
+      <button type="submit">Masuk</button>
+    </form>
+    <p class="pesan" id="pesan-login" role="alert"></p>
+    <p class="muted">API login: <code>POST /auth/login</code> · Demo ACL: <a href="/demo?demo=1">/demo</a> · Dokumentasi API: <a href="/docs">/docs</a></p>
+  </section>
+
+  <section class="card" id="kartu-user" hidden>
+    <h2>Akun saya</h2>
+    <div class="baris">
+      <span>Email: <strong id="u-email"></strong></span>
+      <span>Role: <span class="pill" id="u-role"></span></span>
+      <span>Tier: <span class="pill" id="u-tier"></span></span>
+      <span>Tenant: <span class="pill" id="u-tenant"></span></span>
+    </div>
+    <p class="muted">Sesi berakhir: <span id="u-expires"></span></p>
+    <button type="button" class="secondary" id="btn-logout">Logout (cabut sesi ini)</button>
+
+    <h2 style="margin-top:1.5rem">Hak akses per role (RBAC)</h2>
+    <table id="tabel-rbac">
+      <thead><tr><th>Role</th><th>Tier</th><th>Kemampuan</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="muted">Baris ter-highlight adalah role Anda. Tier selalu dari role akun — tidak bisa dipilih dari halaman ini.</p>
+  </section>
+
+  <section class="card" id="kartu-ask" hidden>
+    <h2>Tanya dokumen</h2>
+    <form id="form-ask">
+      <label for="pertanyaan">Pertanyaan</label>
+      <input type="text" id="pertanyaan" placeholder="mis. Berapa persen retur maksimal?" required>
+      <button type="submit" id="btn-ask">Tanya</button>
+    </form>
+    <p id="hasil-ask" style="white-space:pre-wrap"></p>
+    <p class="muted" id="sitasi-ask"></p>
+  </section>
+
+  <section class="card" id="kartu-sesi" hidden>
+    <h2>Sesi saya (perangkat aktif)</h2>
+    <div id="daftar-sesi"></div>
+    <button type="button" class="secondary" id="btn-muat-sesi">Muat ulang daftar sesi</button>
+  </section>
+</main>
+
+<script>
+const RBAC = [
+  { role: "public", tier: "public",
+    mampu: "Tanya dokumen tier public, klasifikasi teks, cek kepatuhan SOP, buat deviasi, usulkan aksi, inbox saya" },
+  { role: "restricted", tier: "restricted",
+    mampu: "Semua public + dokumen tier restricted" },
+  { role: "approver", tier: "restricted",
+    mampu: "Semua restricted + setujui/tolak aksi orang lain, retry eksekusi outbound" },
+  { role: "admin", tier: "restricted",
+    mampu: "Semua approver + lihat audit global, ubah tier dokumen, kelola akun" },
+];
+const KUNCI = "onprem_token";
+
+function token() { return sessionStorage.getItem(KUNCI) || ""; }
+function simpanToken(t) { sessionStorage.setItem(KUNCI, t); }
+function hapusToken() { sessionStorage.removeItem(KUNCI); }
+
+async function panggil(path, opsi = {}) {
+  const r = await fetch(path, {
+    ...opsi,
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token(), ...(opsi.headers || {}) },
+  });
+  let data = null;
+  try { data = await r.json(); } catch (e) { /* respons non-JSON */ }
+  if (!r.ok) throw new Error((data && data.detail) || ("HTTP " + r.status));
+  return data;
+}
+
+function renderRBAC(roleAktif) {
+  const tbody = document.querySelector("#tabel-rbac tbody");
+  tbody.replaceChildren();
+  for (const r of RBAC) {
+    const tr = document.createElement("tr");
+    if (r.role === roleAktif) tr.className = "aktif";
+    for (const isi of [r.role, r.tier, r.mampu]) {
+      const td = document.createElement("td");
+      td.textContent = isi;
+      tr.append(td);
+    }
+    tbody.append(tr);
+  }
+}
+
+function tampilkanUser(u) {
+  document.getElementById("kartu-login").hidden = true;
+  document.getElementById("kartu-user").hidden = false;
+  document.getElementById("kartu-ask").hidden = false;
+  document.getElementById("kartu-sesi").hidden = false;
+  document.getElementById("u-email").textContent = u.email;
+  document.getElementById("u-role").textContent = u.role;
+  document.getElementById("u-tier").textContent = u.tier;
+  document.getElementById("u-tenant").textContent = u.tenant_id;
+  document.getElementById("u-expires").textContent = u.expires_at || "-";
+  renderRBAC(u.role);
+  muatSesi();
+}
+
+function kembaliLogin() {
+  hapusToken();
+  document.getElementById("kartu-login").hidden = false;
+  for (const id of ["kartu-user", "kartu-ask", "kartu-sesi"]) {
+    document.getElementById(id).hidden = true;
+  }
+  document.getElementById("password").value = "";
+}
+
+async function muatSesi() {
+  const wadah = document.getElementById("daftar-sesi");
+  wadah.replaceChildren();
+  try {
+    const data = await panggil("/auth/sessions");
+    for (const s of data.sesi || []) {
+      const baris = document.createElement("div");
+      baris.className = "sesi";
+      const teks = document.createElement("span");
+      teks.textContent =
+        `Sesi #${s.id} · ${s.ip || "-"} · ${s.created_at || "-"}` + (s.sesi_ini ? " · (perangkat ini)" : "");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "danger";
+      btn.textContent = "Cabut";
+      btn.onclick = async () => {
+        try {
+          await panggil("/auth/sessions/" + s.id, { method: "DELETE" });
+          if (s.sesi_ini) { kembaliLogin(); } else { muatSesi(); }
+        } catch (e) { teks.textContent += " — " + e.message; }
+      };
+      baris.append(teks, btn);
+      wadah.append(baris);
+    }
+    if (!(data.sesi || []).length) wadah.textContent = "Tidak ada sesi aktif.";
+  } catch (e) {
+    wadah.textContent = "Gagal memuat sesi: " + e.message;
+  }
+}
+
+document.getElementById("form-login").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const pesan = document.getElementById("pesan-login");
+  pesan.textContent = "";
+  try {
+    const r = await fetch("/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: document.getElementById("email").value.trim(),
+        password: document.getElementById("password").value,
+      }),
+    });
+    const data = await r.json().catch(() => null);
+    if (!r.ok) throw new Error((data && data.detail) || ("HTTP " + r.status));
+    simpanToken(data.token);
+    const me = await panggil("/auth/me");
+    tampilkanUser(me);
+  } catch (e) {
+    pesan.textContent = e.message;
+  }
+});
+
+document.getElementById("btn-logout").addEventListener("click", async () => {
+  try { await panggil("/auth/logout", { method: "POST", body: "{}" }); } catch (e) { /* tetap bersihkan lokal */ }
+  kembaliLogin();
+});
+document.getElementById("btn-muat-sesi").addEventListener("click", muatSesi);
+
+document.getElementById("form-ask").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const hasil = document.getElementById("hasil-ask");
+  const sitasi = document.getElementById("sitasi-ask");
+  const tombol = document.getElementById("btn-ask");
+  sitasi.textContent = "";
+  tombol.disabled = true;
+  const mulai = Date.now();
+  const timer = setInterval(() => {
+    const dtk = Math.floor((Date.now() - mulai) / 1000);
+    hasil.textContent =
+      `Memproses… ${dtk} dtk` +
+      (dtk >= 15 ? " (model embedding dingin bisa ±20–60 detik pada pertanyaan pertama)" : "");
+  }, 500);
+  try {
+    const ctrl = new AbortController();
+    const batas = setTimeout(() => ctrl.abort(), 180000);
+    let data;
+    try {
+      const r = await fetch("/ask", {
+        method: "POST",
+        signal: ctrl.signal,
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token() },
+        body: JSON.stringify({ pertanyaan: document.getElementById("pertanyaan").value.trim(), k: 4 }),
+      });
+      data = await r.json().catch(() => null);
+      if (!r.ok) throw new Error((data && data.detail) || ("HTTP " + r.status));
+    } finally {
+      clearTimeout(batas);
+    }
+    hasil.textContent = data.jawaban || "";
+    if (data.alasan) hasil.textContent += `\n\n[Ditolak: ${data.alasan}]`;
+    sitasi.textContent = (data.sitasi || []).map((s) => `[${s.sumber}]`).join(" ");
+  } catch (e) {
+    hasil.textContent =
+      e.name === "AbortError"
+        ? "Gagal: timeout 180 detik. Server mungkin macet — periksa /health atau restart server."
+        : "Gagal: " + e.message;
+  } finally {
+    clearInterval(timer);
+    tombol.disabled = false;
+  }
+});
+
+if (token()) {
+  panggil("/auth/me").then(tampilkanUser).catch(kembaliLogin);
+} else {
+  renderRBAC(null);
+}
+</script>
+</body>
+</html>
