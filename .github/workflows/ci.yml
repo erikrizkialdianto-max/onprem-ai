@@ -105,6 +105,9 @@ jobs:
       - name: Benchmark retrieval beragam (report-only)
         run: python scripts/eval_retrieval_benchmark.py
 
+      - name: Statistik evaluasi - CI bootstrap, McNemar, latensi (report-only)
+        run: python scripts/eval_stats.py --json storage/eval_stats.json
+
       - name: Answerability (set pengembangan)
         run: python scripts/eval_answerability_dev.py
 
