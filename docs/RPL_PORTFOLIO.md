@@ -8,6 +8,8 @@
 
 > **Pernyataan kejujuran.** Portofolio ini memetakan bukti yang benar-benar ada di repo ke kriteria capaian pembelajaran. Angka diambil dari keluaran skrip pada tanggal verifikasi dan dibatasi pada data yang dijelaskan. Dokumen ini **bukan** klaim bahwa seluruh CPMK otomatis terpenuhi; penilaian akhir tetap berada pada asesor RPL STIMATA. Jangan mengutip angka tanpa batasannya.
 
+> **Catatan rekonstruksi.** Naskah laporan dan proposal disusun setelah eksperimen dijalankan; seminar proposal belum dilaksanakan. Bukti yang dipetakan di sini adalah artefak yang dapat diperiksa di repo.
+
 ---
 
 ## 1. Ringkasan bukti utama
@@ -30,8 +32,8 @@ Kriteria CPMK dirumuskan ulang secara ringkas dari Form 3a resmi STI249053; rumu
 
 | CPMK (ringkasan) | Bukti spesifik di repo | Cara menunjukkan saat asesmen |
 |---|---|---|
-| 1. Konsep dasar metodologi penelitian | `docs/PENELITIAN.md` Bab 2 (DSR, RAG, hybrid retrieval, groundedness, klasifikasi, uji statistik) dan Bab 3 (desain, variabel, definisi operasional, prosedur); `docs/PROPOSAL_PENELITIAN.md` Bagian 4–5 | Jelaskan perbedaan penelitian eksploratif, eksperimental, dan design science; tunjukkan bagaimana variabel dan metrik didefinisikan sebelum evaluasi |
-| 2. Menyusun proposal penelitian TI dan mempertahankannya dalam seminar proposal | `docs/PROPOSAL_PENELITIAN.md` lengkap (rumusan masalah, H0/H1, metodologi, jadwal, pustaka) dan Lampiran B (bank pertanyaan dan poin jawaban) | Presentasikan proposal 8–10 menit; jawab pertanyaan pada Lampiran B; akui batasan korpus/dataset |
+| 1. Konsep dasar metodologi penelitian | `docs/PENELITIAN.md` Bab 2 (DSR, RAG, hybrid retrieval, groundedness, klasifikasi, uji statistik) dan Bab 3 (desain, variabel, definisi operasional, prosedur); `docs/PROPOSAL_PENELITIAN.md` Bagian 4–5 | Jelaskan perbedaan penelitian eksploratif, eksperimental, dan design science; tunjukkan bagaimana variabel dan metrik didefinisikan (naskah disusun retrospektif setelah eksperimen; bukan pra-registrasi) |
+| 2. Menyusun proposal penelitian TI dan mempertahankannya dalam seminar proposal (proposal tersedia; **seminar proposal belum dilaksanakan**; naskah disusun setelah eksperimen) | `docs/PROPOSAL_PENELITIAN.md` lengkap (rumusan masalah, H0/H1, metodologi, jadwal, pustaka) dan Lampiran B (bank pertanyaan dan poin jawaban) | Presentasikan proposal 8–10 menit; jawab pertanyaan pada Lampiran B; akui batasan korpus/dataset |
 | 3. Menemukan permasalahan penelitian | Subbab 1.1–1.2 `PENELITIAN.md`; bukti kegagalan di Subbab 4.2 (enam kasus held-out), Subbab 4.3 (label usang dan kegagalan answerability), Subbab 4.7 (hasil negatif reranker/ONNX/LLM); riwayat perbaikan di `CHANGELOG.md` dan commit repo | Tunjukkan bagaimana masalah ditemukan dari kegagalan nyata (bukan sekadar keinginan membuat aplikasi), lalu bagaimana masalah dirumuskan ulang menjadi pertanyaan yang dapat diukur |
 | 4. Cara berpikir ilmiah dan menuangkan ide | Bab 3 (H0/H1, baseline, kontrol biji acak, metrik operasional), Subbab 4.1–4.5 (hasil + CI), Subbab 4.4 (McNemar p = 0,581; klaim tidak signifikan), Bab 5 (ancaman validitas, hasil negatif tidak dihapus), Lampiran D batas klaim | Tunjukkan satu tabel hasil dan jelaskan mengapa klaim dibatasi; bandingkan hasil dev vs held-out; jelaskan mengapa baseline yang hampir setara mengubah kesimpulan |
 | 5. Usulan/proposal sistematis (pendahuluan, pembahasan, penutup, lampiran, kaidah tulisan ilmiah) | Struktur `PENELITIAN.md`: abstrak → Bab 1–6 → daftar pustaka → Lampiran A–D. Struktur `PROPOSAL_PENELITIAN.md`: latar belakang → rumusan masalah → tujuan → pustaka → metodologi → luaran → pustaka → lampiran. Perintah reproduksi tercantum di Lampiran A laporan | Tunjukkan alur dari rumusan masalah ke metode, hasil, pembahasan, kesimpulan; tunjukkan lampiran perintah yang memungkinkan penguji menjalankan ulang |

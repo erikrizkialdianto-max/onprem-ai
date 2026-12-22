@@ -5,11 +5,13 @@
 **Penyusun:** Erik Rizki Aldianto  
 **Program studi:** S1 Teknologi Informasi STIMATA (pengajuan RPL)  
 **Mata kuliah yang dituju:** Metodologi Penelitian dan Pengembangan (STI249053, 3 SKS)  
-**Status naskah:** Usulan penelitian yang disusun untuk keperluan asesmen RPL; **bukan** bukti bahwa seminar proposal telah dilaksanakan.  
+**Status naskah:** Usulan penelitian yang disusun untuk keperluan asesmen RPL; **bukan** bukti bahwa seminar proposal telah dilaksanakan. Naskah ini disusun **setelah** eksperimen dijalankan (dokumentasi retrospektif untuk asesmen RPL), bukan rancangan yang ditetapkan sebelum evaluasi.  
 **Repo pendukung:** `onprem-ai` (MIT, publik)  
 **Tanggal:** 18 Desember 2026
 
-> Naskah ini adalah versi usulan dari penelitian yang laporannya tersedia di `docs/PENELITIAN.md`. Karena penelitian sudah dijalankan sebagai artefak perangkat lunak, usulan ini berfungsi ganda: (1) mendokumentasikan perumusan masalah dan rancangan sebelum evaluasi, dan (2) menyiapkan bahan untuk mempertahankan keputusan metodologis saat asesmen. Angka hasil tidak dimasukkan ke dalam usulan ini kecuali sebagai motivasi awal.
+> Naskah ini adalah versi usulan dari penelitian yang laporannya tersedia di `docs/PENELITIAN.md`. Karena penelitian sudah dijalankan sebagai artefak perangkat lunak, usulan ini berfungsi ganda: (1) merekonstruksi perumusan masalah dan rancangan yang mendasari evaluasi yang telah dijalankan, dan (2) menyiapkan bahan untuk mempertahankan keputusan metodologis saat asesmen.
+>
+> **Catatan rekonstruksi penulisan.** Naskah usulan ini disusun **setelah** eksperimen dijalankan untuk keperluan asesmen RPL. Rumusan masalah dan rancangan direkonstruksi dari pekerjaan yang telah berjalan; jadwal bersifat rekonstruksi; seminar proposal belum dilaksanakan. Angka hasil tidak dimasukkan ke dalam usulan ini kecuali sebagai motivasi awal.
 
 ---
 
@@ -166,7 +168,7 @@ Penelitian menggunakan perangkat keras pengembang yang sudah ada dan pustaka ope
 3. Perbandingan berpasangan pipeline klasifikasi vs baseline dengan uji signifikansi.
 4. Artefak yang dapat direproduksi (data, skrip, test, laporan).
 
-**Batasan yang diakui sejak awal:** korpus kecil dan ilustratif, dataset klasifikasi sebagian besar sintetis, tidak ada studi pengguna, tidak ada uji beban, dan tidak ada ablasi penuh seluruh komponen.
+**Batasan yang diakui:** korpus kecil dan ilustratif, dataset klasifikasi sebagian besar sintetis, tidak ada studi pengguna, tidak ada uji beban, dan tidak ada ablasi penuh seluruh komponen.
 
 ---
 
@@ -201,7 +203,7 @@ Penelitian menggunakan perangkat keras pengembang yang sudah ada dan pustaka ope
 
 ---
 
-## Lampiran A — Perintah Evaluasi yang Direncanakan
+## Lampiran A — Perintah Evaluasi yang Dijalankan
 
 ```powershell
 python -m onprem_ai ingest

@@ -7,6 +7,8 @@
 
 > **Pernyataan kejujuran akademik.** Seluruh angka pada laporan ini berasal dari skrip yang ada di repo dan dapat dijalankan ulang. Korpus uji terdiri atas enam dokumen ilustratif di repo, bukan data produksi pelanggan. Dataset klasifikasi sebagian besar sintetis. Laporan ini tidak mengklaim performa produksi, tidak mengklaim signifikansi statistik yang tidak terukur, dan memuat hasil negatif apa adanya.
 
+> **Catatan rekonstruksi penulisan.** Laporan ini dan proposal penelitian (Bukti-05d) disusun ulang **setelah** eksperimen dilaksanakan, sebagai bahan portofolio RPL. Rumusan masalah, metrik, dan hipotesis H0/H1 dirumuskan secara retrospektif untuk mendokumentasikan evaluasi yang telah berjalan; penyebutan penetapan data, metrik, dan prosedur evaluasi pada Subbab 3.1 bukan bukti perancangan di muka (pre-registration). Jadwal pada proposal bersifat rekonstruksi. Seminar proposal belum dilaksanakan; naskah proposal disiapkan untuk dipertahankan pada saat asesmen.
+
 ---
 
 ## Abstrak
@@ -114,7 +116,7 @@ Penelitian ini tidak mengusulkan arsitektur RAG baru. Kontribusinya bersifat eva
 
 Penelitian dirancang sebagai studi evaluatif potong-lintang (*cross-sectional offline evaluation*) dengan unit analisis berupa pertanyaan evaluasi untuk tugas RAG dan catatan kunjungan untuk tugas klasifikasi. Rancangan terdiri atas empat kegiatan:
 
-1. Menetapkan data, metrik, dan prosedur evaluasi sebelum menjalankan evaluasi utama.
+1. Menetapkan data, metrik, dan prosedur evaluasi dalam skrip dan dataset di repositori (dapat dijalankan ulang). [revisi] Naskah laporan dan proposal disusun **setelah** eksperimen untuk keperluan asesmen RPL; penetapan pada butir ini bukan pra-registrasi dan tidak diklaim sebagai rancangan a priori sebelum evaluasi.
 2. Menjalankan retrieval, answerability, dan klasifikasi dengan konfigurasi yang tercatat di repo.
 3. Menganalisis hasil dengan statistik deskriptif dan inferensial.
 4. Menafsirkan hasil, mencatat kegagalan, dan menilai ancaman validitas.
@@ -446,7 +448,7 @@ Secara praktis, sistem dapat digunakan sebagai prototipe untuk demonstrasi inter
 | CPMK (ringkasan dari Form 3a) | Bukti dalam laporan/artefak |
 |---|---|
 | 1. Memahami konsep dasar metodologi penelitian | Bab 2 (DSR, eksperimen, retrieval, answerability, statistik) dan Bab 3 (desain, variabel, definisi operasional) |
-| 2. Menyusun proposal penelitian TI dan mempertahankannya dalam seminar proposal | `docs/PROPOSAL_PENELITIAN.md` beserta lampiran bank pertanyaan; laporan ini sebagai kelanjutan pelaksanaan |
+| 2. Menyusun proposal penelitian TI dan mempertahankannya dalam seminar proposal (proposal tersedia; **seminar proposal belum dilaksanakan**) | `docs/PROPOSAL_PENELITIAN.md` beserta lampiran bank pertanyaan; laporan ini sebagai kelanjutan pelaksanaan |
 | 3. Menemukan permasalahan penelitian | Subbab 1.1 (dua masalah nyata: peringkat/cakupan dan kelayakan jawab), Subbab 1.2, dan bukti kegagalan pada Subbab 4.2/4.7 |
 | 4. Cara berpikir ilmiah dan menuangkan ide | Hipotesis/pertanyaan penelitian, baseline, uji McNemar, CI, hasil negatif, ancaman validitas (Bab 3, 4, 5) |
 | 5. Menyusun usulan/proposal sistematis (pendahuluan, pembahasan, penutup, lampiran, kaidah tulisan ilmiah) | Struktur Bab 1–6, daftar pustaka, lampiran perintah dan pemetaan; proposal terpisah dengan struktur lengkap |
