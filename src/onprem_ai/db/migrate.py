@@ -60,6 +60,20 @@ def migrasi():
     for sumber, (judul, tier, owner, klasifikasi) in SEED.items():
         simpan_dokumen(sumber, judul, tier, owner, klasifikasi)
 
+    # Akun demo untuk halaman /demo (auto-login hanya dari localhost,
+    # kredensial tertulis di demo.html). Idempoten: yang sudah ada
+    # dilewati — tanpa ini demo selalu gagal login 401 di instalasi baru.
+    from onprem_ai.auth import service as auth
+
+    for email, password, role in (
+        ("publik@onprem.local", "PublikAman2026!", "public"),
+        ("admin@onprem.local", "AdminRahasia2026!", "admin"),
+    ):
+        try:
+            auth.buat_user(email, password, role)
+        except auth.AuthError:
+            pass
+
     # Pastikan tabel document dan kebijakan statis tidak saling bertentangan.
     berbeda = {
         s: (acl.tier_dokumen(s), t)
