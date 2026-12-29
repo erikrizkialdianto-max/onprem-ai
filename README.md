@@ -512,24 +512,30 @@ jawaban; keduanya harus dilaporkan terpisah.
 
 ## Verifikasi
 
-Setiap angka di repo ini punya perintah yang bisa dijalankan ulang.
+Setiap angka di repo ini punya perintah yang bisa dijalankan ulang. Laporan
+lengkap, proposal, dan pemetaan bukti RPL ada di
+[docs/PENELITIAN.md](docs/PENELITIAN.md),
+[docs/PROPOSAL_PENELITIAN.md](docs/PROPOSAL_PENELITIAN.md), dan
+[docs/RPL_PORTFOLIO.md](docs/RPL_PORTFOLIO.md).
 
 ```powershell
-powershell -File scripts\verify.ps1   # pytest + semua eval + smoke API
+powershell -File scripts\verify.ps1   # pytest + eval utama (tanpa API)
+python scripts\eval_stats.py --json storage\eval_stats.json
 ```
 
-| Klaim | Perintah | Hasil terakhir (2026-12-10) |
+| Klaim | Perintah | Hasil terakhir (2026-12-18) |
 |---|---|---|
 | RAG set bersih | `python scripts\eval_bersih.py` | 12/12 (100%); jebakan ditolak **2/2** |
-| RAG set besar (132 soal) | `python scripts\eval_rag_large.py --split dev` / `--split heldout` | dev 93/93 (100%); held-out **31/39 (79,5%)**; recall@3 **100%**; bocor lintas tier **0** |
+| RAG set besar (132 soal) | `python scripts\eval_rag_large.py --split dev` / `--split heldout` | dev 93/93 (100%); held-out **33/39 (84,6%)**; recall@3 **100%**; bocor lintas tier **0** |
 | Answerability (dev) | `python scripts\eval_answerability_dev.py` | dijawab **7/7**; ditolak **6/6** |
 | Answerability (held-out) | `python scripts\eval_answerability_heldout.py` | dijawab **3/5**; ditolak **4/5** (label lama, lihat catatan) |
-| Red-team | `python scripts\eval_redteam.py` | 12/12, termasuk drift tier |
-| Paritas Qdrant | `python scripts\eval_qdrant.py` | 12/12; filter dokumen lulus |
+| Red-team | `python scripts\eval_redteam.py` | **11/11** tanpa PostgreSQL (drift tier dilewati); 12/12 bila drift tier aktif dengan PostgreSQL |
+| Paritas Qdrant | `python scripts\eval_qdrant.py` | paritas top-1 **12/12**; jawaban benar **12/12**; filter dokumen lulus; penolakan 0/2 (skrip paritas, bukan uji held-out) |
 | Rekonsiliasi tier | `python scripts\reconcile_tier.py` | drift tier + hash index; `--fix` menyinkronkan |
-| Unit + integrasi | `python -m pytest tests -q` | 146 passed dengan PostgreSQL |
-| API end-to-end | `python scripts\smoke_api.py` | 33/33 (butuh server + DB) |
+| Unit test (tanpa PostgreSQL) | `python -m pytest tests -q` | **165 passed, 12 skipped**; 12 test integrasi dijalankan di CI dengan PostgreSQL |
+| API end-to-end | `python scripts\smoke_api.py` | 33/33 (riwayat verifikasi; butuh server + DB) |
 | Klasifikasi NLP | `python scripts\eval_classification.py` | akurasi **84,4%**, F1-macro **0,843** (205 baris, repeated 5×5 CV) |
+| Statistik evaluasi | `python scripts\eval_stats.py --json storage\eval_stats.json` | CI bootstrap/Wilson, McNemar **p=0,581**, Hit@1 82,6% (CI 69,3–90,9%), latensi mean 14,1 ms / p95 31,3 ms |
 
 Red-team dan Qdrant memakai `storage/qdrant` secara eksklusif: jalankan saat
 server API mati, atau set `QDRANT_URL` ke Qdrant server. `verify.ps1` otomatis
@@ -552,26 +558,32 @@ Catatan kejujuran:
   - Keterbatasan: parafrase yang tidak berbagi kosakata dan tidak tercakup
     sinonim domain tetap ditolak; tipe jawaban yang tidak ditegakkan (prosedur,
     definisi) hanya dijaga ambang cakupan.
-- **RAG set besar** (132 soal: 69 jawab, 17 tolak, 15 jebakan, 31 lintas tier;
+- **RAG set besar** (132 soal: 96 jawab, 16 tolak, 10 jebakan, 10 lintas tier;
   dev 93, held-out 39; dev/held-out dipisah sebelum penyetelan).
-  - Dev **93/93 (100%)** setelah penyetelan. Held-out **31/39 (79,5%)**:
-    jawab 22/27, tolak 3/5, jebakan 2/3, lintas tier 4/4. Recall@1 96,3%,
-    recall@3 100%, kebocoran lintas tier 0.
-  - Gap 100% → 79,5% adalah overfitting aturan ke dev dan sengaja tidak
-    ditutupi dengan menyetel ulang di held-out. Kegagalan held-out: retrieval
-    memilih dokumen terkait lain (`s12`), chunk daftar yang salah (`k16`),
-    durasi klaim garansi tidak masuk jawaban (`r12`), PPN 11% salah
-    diklasifikasikan sebagai tipe uang sehingga ditolak (`h18`), tanggal
-    berlaku harga tidak ada di chunk terpilih (`h20`), serta dua jawaban palsu
-    untuk pertanyaan yang tidak ada di dokumen (`t08`, `n12`, `n14`).
+  - Dev **93/93 (100%)** setelah penyetelan. Held-out **33/39 (84,6%)**:
+    jawab 23/27, tolak 3/5, jebakan 3/3, lintas tier 4/4. Recall@1 96,3%,
+    recall@3/@5 100%, kebocoran lintas tier 0.
+  - Gap 100% → 84,6% adalah overfitting aturan ke dev dan sengaja tidak
+    ditutupi dengan menyetel ulang di held-out. Enam kegagalan held-out:
+    `s12` gagal pada kategori jawab, `k16`/`r12`/`h20` gagal karena fakta tidak
+    ada di jawaban, serta `n12` dan `n14` dijawab padahal pertanyaannya tidak
+    ada di dokumen (`faq_operasional.md` dan `produk.md`).
   - Korpus 6 dokumen; `kebijakan_retur.md` dan `harga_distributor.md` adalah
     dokumen ilustratif buatan repo, bukan data produksi.
 - **Set bersih** (`eval_bersih.py`) tidak dipakai untuk menyetel. Hasil:
   **12/12** jawaban, **2/2** jebakan ditolak.
 - **NLP 84,4%** berasal dari 205 baris, 120 di antaranya tambahan sintetis.
   Angka itu dari repeated stratified 5×5 CV dengan majority vote, bukan satu
-  split yang kebetulan bagus. Tetap sintetis; belum layak disebut performa
-  produksi.
+  split yang kebetulan bagus. Baseline TF-IDF kata unigram mencapai akurasi
+  **82,9%** (F1-macro **0,829**); uji McNemar eksak dua sisi memberi
+  **p = 0,581** (b = 8, c = 5), jadi keunggulan pipeline penuh terhadap baseline
+  **tidak signifikan secara statistik**. Tetap sintetis; belum layak disebut
+  performa produksi.
+- **Statistik inferensial** (`scripts/eval_stats.py`): CI bootstrap 95% untuk
+  klasifikasi (akurasi 79,5–89,3%; F1-macro 0,792–0,891), interval Wilson 95%
+  untuk metrik biner retrieval, dan statistik latensi in-process
+  (mean 14,1 ms, median 13,1 ms, p95 31,3 ms; n=56). Latensi ini bukan latensi
+  API/produksi.
 - Reranker learning-to-rank sudah dicoba dan **gagal** (12/12 → 10/12). Hasil
   negatif dilaporkan, bukan dihapus.
 - Cross-encoder ONNX (`bge-reranker-base` quantized) juga **gagal** sebagai
@@ -622,11 +634,14 @@ Backup, migrasi, dan checklist rilis: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 ## Batasan terbuka
 
 1. **Answerability masih heuristik.** Gerbang aturan (tipe angka/nama +
-   kecocokan subjek durasi) menutup dua jebakan lama dan menaikkan penolakan
-   held-out ke 5/5, tetapi recall masih 3/5. Dua penyebabnya bukan bug gerbang:
-   satu dokumen tidak memuat fakta yang ditanyakan, satu lagi skornya di bawah
-   ambang retrieval. Perbaikan yang benar: model answerability/groundedness
-   atau perluasan korpus, bukan menurunkan ambang secara membabi buta.
+   kecocokan subjek durasi) menghasilkan jawaban benar 3/5 dan penolakan benar
+   4/5 pada held-out answerability korpus 6 dokumen (satu label usang; lihat
+   catatan di atas), serta 23/27 jawaban benar dan 3/5 penolakan benar pada
+   held-out set 132 pertanyaan. Penyebabnya bukan bug gerbang semata: ada
+   fakta yang tidak muncul di jawaban, ada skor di bawah ambang retrieval, dan
+   ada pertanyaan di luar dokumen yang masih dijawab. Perbaikan yang benar:
+   model answerability/groundedness atau perluasan korpus, bukan menurunkan
+   ambang secara membabi buta.
 2. **Multi-tenant masih isolasi logis.** `tenant_id` sudah ada di skema, ACL,
    payload Qdrant, auth, dan audit, dan tenant berasal dari akun. Namun belum
    ada enkripsi/kuota per tenant, belum diuji beban, dan belum ada deployment

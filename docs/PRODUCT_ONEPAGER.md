@@ -93,14 +93,15 @@ dicampur ke korpus contoh agar hasil evaluasi tetap dapat dibandingkan.
 | Klaim | Perintah | Hasil terakhir |
 |---|---|---|
 | Jawaban bersitasi | `python scripts/eval_bersih.py` | 12/12 (100%); 2/2 jebakan ditolak |
-| RAG set besar | `python scripts/eval_rag_large.py --split dev` / `heldout` | dev 93/93; held-out 31/39 (79,5%); recall@3 100%; bocor lintas tier 0 |
+| RAG set besar | `python scripts/eval_rag_large.py --split dev` / `heldout` | dev 93/93; held-out 33/39 (84,6%); recall@3 100%; bocor lintas tier 0 |
 | Menolak saat tidak ada bukti | `python scripts/eval_answerability_dev.py` | 7/7 dijawab; 6/6 ditolak |
 | Generalisasi answerability | `python scripts/eval_answerability_heldout.py` | 3/5 dijawab; 4/5 ditolak (satu label usang karena dokumen baru) |
-| Red-team | `python scripts/eval_redteam.py` | 12/12, termasuk drift tier |
-| Paritas Qdrant | `python scripts/eval_qdrant.py` | 12/12 |
+| Red-team | `python scripts/eval_redteam.py` | 11/11 tanpa PostgreSQL (drift tier dilewati); 12/12 bila drift tier aktif |
+| Paritas Qdrant | `python scripts/eval_qdrant.py` | paritas top-1 12/12; jawaban benar 12/12; filter dokumen lulus; penolakan 0/2 |
 | Rekonsiliasi tier | `python scripts/reconcile_tier.py` | drift tier + hash index; `--fix` menyinkronkan |
 | Klasifikasi NLP | `python scripts/eval_classification.py` | 84,4% akurasi; F1-macro 0,843 (5×5 CV) |
-| Unit + integrasi | `python -m pytest tests -q -m "not integration"` | 159 lulus tanpa database; integrasi dijalankan di CI |
+| Statistik evaluasi | `python scripts/eval_stats.py` | baseline unigram 82,9%; McNemar p=0,581 (tidak signifikan); Hit@1 82,6%; latensi mean 14,1 ms (in-process) |
+| Unit + integrasi | `python -m pytest tests -q` | 165 passed, 12 skipped tanpa PostgreSQL; 12 test integrasi dijalankan di CI |
 | API end-to-end | `python scripts/smoke_api.py` | 33/33 |
 | Kepatuhan & approval | `python -m pytest tests/test_compliance.py tests/test_approval.py -q` | semua lulus |
 | Streaming LLM | `python -m pytest tests/test_streaming.py -q` | 5 lulus (tanpa Ollama) |
