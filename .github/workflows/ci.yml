@@ -167,10 +167,10 @@ jobs:
         run: python -m onprem_ai db migrate
 
       - name: Buat akun uji (dipakai smoke_api)
+        # admin@ + publik@ sudah di-seed db migrate (password sama dengan
+        # demo) — hanya staf yang dibuat di sini.
         run: |
-          ONPREM_USER_PASSWORD='AdminRahasia2026!' python -m onprem_ai user create --email admin@onprem.local --role admin
           ONPREM_USER_PASSWORD='StafAman2026!' python -m onprem_ai user create --email staf@onprem.local --role restricted
-          ONPREM_USER_PASSWORD='PublikAman2026!' python -m onprem_ai user create --email publik@onprem.local --role public
 
       - name: Ingest + isi Qdrant
         run: python -m onprem_ai ingest --qdrant --paksa
