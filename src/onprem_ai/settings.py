@@ -99,6 +99,29 @@ OUTBOUND_WEBHOOK_ALLOWLIST = os.environ.get("OUTBOUND_WEBHOOK_ALLOWLIST", "").st
 OUTBOUND_WEBHOOK_SECRET = os.environ.get("OUTBOUND_WEBHOOK_SECRET", "").strip()
 OUTBOUND_TIMEOUT_SECONDS = float(os.environ.get("OUTBOUND_TIMEOUT_SECONDS", "5"))
 
+# --- Akun demo (/demo) ------------------------------------------------------
+# Password demo TIDAK punya nilai bawaan: hanya dari env. Tanpa env, seed
+# demo dilewati dan endpoint demo-login menolak 503. Email boleh default
+# (bukan rahasia); password wajib eksplisit.
+
+
+def demo_akun(peran):
+    """Kredensial demo untuk peran 'admin'/'publik' dari env, atau None.
+
+    Dibaca saat dipanggil (bukan konstanta import) supaya perubahan env
+    langsung berlaku dan tes bisa monkeypatch environment.
+    """
+    prefix = {"admin": "ONPREM_DEMO_ADMIN", "publik": "ONPREM_DEMO_PUBLIC"}.get(peran)
+    if prefix is None:
+        return None
+    password = os.environ.get(f"{prefix}_PASSWORD", "").strip()
+    if not password:
+        return None
+    email_default = "admin@onprem.local" if peran == "admin" else "publik@onprem.local"
+    email = os.environ.get(f"{prefix}_EMAIL", "").strip() or email_default
+    return email, password
+
+
 # Identitas toko pada PDF penawaran. Bukan rahasia, aman diubah.
 COMPANY_NAME = os.environ.get("COMPANY_NAME", "Toko Bahan Bangunan")
 COMPANY_ADDRESS = os.environ.get("COMPANY_ADDRESS", "")

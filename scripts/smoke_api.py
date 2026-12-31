@@ -12,7 +12,8 @@ Butuh three akun (dibuat lewat `python -m onprem_ai user create`):
   staf@onprem.local      role restricted
   publik@onprem.local    role public
 
-Password dibaca dari environment, default ke password demo di README.
+Password WAJIB dari environment (ONPREM_ADMIN_PASSWORD, ONPREM_STAF_PASSWORD,
+ONPREM_PUBLIK_PASSWORD); tanpa itu skrip berhenti — tidak ada password bawaan.
 Tidak ada angka yang dikarang: semua hasil di sini adalah respons server nyata.
 """
 
@@ -25,18 +26,20 @@ import urllib.request
 
 BASE = os.environ.get("ONPREM_API", "http://127.0.0.1:8788").rstrip("/")
 
+
+def _akun(env_email: str, email_default: str, env_password: str) -> tuple[str, str]:
+    password = os.environ.get(env_password, "")
+    if not password:
+        print(f"{env_password} belum diatur di environment.", file=sys.stderr)
+        sys.exit(2)
+    return (os.environ.get(env_email) or email_default, password)
+
+
 AKUN = {
-    "admin": (
-        "admin@onprem.local",
-        os.environ.get("ONPREM_ADMIN_PASSWORD", "AdminRahasia2026!"),
-    ),
-    "staf": (
-        "staf@onprem.local",
-        os.environ.get("ONPREM_STAF_PASSWORD", "StafAman2026!"),
-    ),
-    "publik": (
-        "publik@onprem.local",
-        os.environ.get("ONPREM_PUBLIK_PASSWORD", "PublikAman2026!"),
+    "admin": _akun("ONPREM_ADMIN_EMAIL", "admin@onprem.local", "ONPREM_ADMIN_PASSWORD"),
+    "staf": _akun("ONPREM_STAF_EMAIL", "staf@onprem.local", "ONPREM_STAF_PASSWORD"),
+    "publik": _akun(
+        "ONPREM_PUBLIK_EMAIL", "publik@onprem.local", "ONPREM_PUBLIK_PASSWORD"
     ),
 }
 

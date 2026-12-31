@@ -260,9 +260,9 @@ def bangun_parser():
     s.add_argument("--reload", action="store_true")
     s.set_defaults(func=cmd_serve)
 
-    sub.add_parser("ingest-web", help="crawl situs resmi Cakra ke data/docs/web").set_defaults(
-        func=cmd_ingest_web
-    )
+    sub.add_parser(
+        "ingest-web", help="crawl situs resmi Cakra ke data/docs/web"
+    ).set_defaults(func=cmd_ingest_web)
     s = sub.add_parser("ingest", help="bangun index hybrid + Qdrant")
     s.add_argument("--qdrant", action="store_true", help="isi koleksi Qdrant")
     s.add_argument("--paksa", action="store_true", help="bangun ulang koleksi")
