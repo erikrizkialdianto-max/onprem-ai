@@ -34,7 +34,20 @@ class _MarkdownExtractor(HTMLParser):
     """HTML -> Markdown kasar: heading, paragraf, daftar — tanpa skrip/style."""
 
     SKIP = {"script", "style", "noscript", "svg", "form", "button", "nav", "footer"}
-    BLOCK_END = {"p", "div", "section", "article", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6"}
+    BLOCK_END = {
+        "p",
+        "div",
+        "section",
+        "article",
+        "li",
+        "tr",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+    }
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -94,7 +107,9 @@ def _tautan_dalam(html: str, base_url: str) -> list[str]:
     return out
 
 
-def crawl_situs_resmi(out_dir: Path | None = None, seed_urls: list[str] | None = None) -> dict:
+def crawl_situs_resmi(
+    out_dir: Path | None = None, seed_urls: list[str] | None = None
+) -> dict:
     """Crawl dangkal dua domain resmi, simpan Markdown, kembalikan ringkasan."""
     seeds = seed_urls or ["https://cakra-gkn.com/", "https://cakra-on.id/"]
     target = out_dir or (settings.DOCS_DIR / "web")
@@ -105,7 +120,9 @@ def crawl_situs_resmi(out_dir: Path | None = None, seed_urls: list[str] | None =
     tersimpan: list[str] = []
     headers = {"User-Agent": USER_AGENT, "Accept": "text/html"}
 
-    with httpx.Client(timeout=TIMEOUT, headers=headers, follow_redirects=True) as client:
+    with httpx.Client(
+        timeout=TIMEOUT, headers=headers, follow_redirects=True
+    ) as client:
         while queue and len(seen) < MAX_PAGES:
             url = queue.pop(0)
             if url in seen:
@@ -118,9 +135,13 @@ def crawl_situs_resmi(out_dir: Path | None = None, seed_urls: list[str] | None =
                 continue
             final_url = str(resp.url)
             if not host_diizinkan(final_url):
-                print(f"[web-ingest] redirect keluar allowlist ditolak: {url} -> {final_url}")
+                print(
+                    f"[web-ingest] redirect keluar allowlist ditolak: {url} -> {final_url}"
+                )
                 continue
-            if resp.status_code != 200 or "html" not in resp.headers.get("content-type", ""):
+            if resp.status_code != 200 or "html" not in resp.headers.get(
+                "content-type", ""
+            ):
                 continue
             raw = resp.content[:MAX_BYTES]
             html = raw.decode(resp.encoding or "utf-8", errors="ignore")
@@ -129,8 +150,14 @@ def crawl_situs_resmi(out_dir: Path | None = None, seed_urls: list[str] | None =
             md = html_ke_markdown(html)
             if len(md) < 200:
                 continue
-            judul_match = re.search(r"<title[^>]*>(.*?)</title>", html, flags=re.I | re.S)
-            judul = re.sub(r"\s+", " ", judul_match.group(1)).strip() if judul_match else urlparse(url).netloc
+            judul_match = re.search(
+                r"<title[^>]*>(.*?)</title>", html, flags=re.I | re.S
+            )
+            judul = (
+                re.sub(r"\s+", " ", judul_match.group(1)).strip()
+                if judul_match
+                else urlparse(url).netloc
+            )
             nama = f"{urlparse(url).hostname.split('.')[0]}-{_slug(url)}.md"
             berkas = target / nama
             isi = (
@@ -144,7 +171,9 @@ def crawl_situs_resmi(out_dir: Path | None = None, seed_urls: list[str] | None =
                     queue.append(link)
 
     ringkasan = {"url_dikunjungi": len(seen), "berkas_tersimpan": tersimpan}
-    print(f"[web-ingest] selesai: {ringkasan['url_dikunjungi']} URL, {len(tersimpan)} berkas -> {target}")
+    print(
+        f"[web-ingest] selesai: {ringkasan['url_dikunjungi']} URL, {len(tersimpan)} berkas -> {target}"
+    )
     return ringkasan
 
 
