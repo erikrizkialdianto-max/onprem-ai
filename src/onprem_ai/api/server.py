@@ -27,7 +27,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from psycopg import errors as pg_errors
 from pydantic import BaseModel, Field
 
-from onprem_ai import __version__, settings
+from onprem_ai import __version__, observability, settings
 from onprem_ai.auth import service as auth
 from onprem_ai.compliance import approval
 from onprem_ai.compliance import service as compliance
@@ -74,6 +74,43 @@ app = FastAPI(
     ),
     lifespan=lifespan,
 )
+
+_logger_akses = observability.pasang_logging().getChild("akses")
+
+
+@app.middleware("http")
+async def middleware_observabilitas(request: Request, call_next):
+    """Request-id, log JSON satu baris per request, dan metrik latensi.
+
+    Tidak mengubah respons selain menambah header X-Request-ID. Kegagalan
+    pencatatan metrik tidak boleh menggagalkan request.
+    """
+    request_id = observability.buat_request_id(request.headers.get("x-request-id"))
+    observability.request_id_var.set(request_id)
+    mulai = time.perf_counter()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        response.headers["X-Request-ID"] = request_id
+        return response
+    finally:
+        latensi_ms = (time.perf_counter() - mulai) * 1000
+        route = request.scope.get("route")
+        rute = getattr(route, "path", None) or request.url.path[:80]
+        try:
+            observability.catat_metrik(rute, status, latensi_ms)
+        except Exception:  # noqa: BLE001 — metrik tidak boleh mematikan request
+            pass
+        _logger_akses.info(
+            "request",
+            extra={
+                "rute": rute,
+                "status": status,
+                "latensi_ms": round(latensi_ms, 1),
+                "metode": request.method,
+            },
+        )
 
 
 # --- Model request ---------------------------------------------------------
@@ -225,6 +262,7 @@ def akar():
 
 @app.get("/health")
 def health():
+    metrik = observability.ringkasan_metrik()
     return {
         "ok": True,
         "layanan": "onprem-ai",
@@ -233,7 +271,15 @@ def health():
         "qdrant": "server" if settings.QDRANT_URL else "lokal",
         "qdrant_siap": answer.siap(),
         "acl": True,
+        "uptime_s": metrik["uptime_s"],
+        "total_request": metrik["total_request"],
     }
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics():
+    """Hitungan agregat per proses (tanpa data sensitif): status, rute, latensi."""
+    return observability.ringkasan_metrik()
 
 
 @app.post("/auth/login")
