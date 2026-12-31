@@ -56,6 +56,22 @@ def migrasi():
             """,
             (__version__, checksum),
         )
+        # Instalasi lama: constraint outcome audit hanya mengenal
+        # answered/not_found/blocked, sedangkan kode juga mencatat
+        # not_answerability/handover/error (sebelumnya jatuh ke berkas lokal).
+        conn.execute(
+            """
+            ALTER TABLE audit_event
+            DROP CONSTRAINT IF EXISTS audit_event_outcome_check
+            """
+        )
+        conn.execute(
+            """
+            ALTER TABLE audit_event
+            ADD CONSTRAINT audit_event_outcome_check
+            CHECK (outcome IN ('answered', 'not_found', 'blocked', 'not_answerability', 'handover', 'error'))
+            """
+        )
 
     for sumber, (judul, tier, owner, klasifikasi) in SEED.items():
         simpan_dokumen(sumber, judul, tier, owner, klasifikasi)
