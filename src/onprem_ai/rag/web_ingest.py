@@ -7,7 +7,6 @@ setiap halaman disimpan sebagai satu berkas .md di data/docs/web/
 dengan header sumber (URL + waktu ambil) agar dapat ditelusuri.
 """
 
-import hashlib
 import re
 import time
 from html.parser import HTMLParser
