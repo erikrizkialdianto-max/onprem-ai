@@ -314,6 +314,11 @@ _SINONIM = {
     "pesan": ("order", "pemesanan"),
     "kilo": ("kg", "kilogram"),
     "belanja": ("pembelian",),
+    "pembelian": ("belanja",),
+    # "diskon volume" adalah parafrasa awam untuk diskon atas belanja/pembelian
+    # minimal; kata "volume" sendiri tidak dipakai dokumen mana pun, sehingga
+    # frasa wajib tidak boleh menuntut kata itu secara harfiah.
+    "volume": ("belanja", "pembelian"),
     "potongan": ("diskon",),
     "telat": ("terlambat",),
     "bayar": ("tagihan", "pembayaran"),
@@ -628,6 +633,14 @@ def periksa(pertanyaan: str, konteks: list[str], judul: str = "") -> str | None:
         segmen = [s for s in _segmen(teks) if _POLA_PERSEN.search(s)]
         if not segmen:
             return "konteks tidak memuat angka persentase"
+        # Kuantitas pada pertanyaan ("diskon untuk 4 kg") harus ada di segmen
+        # bukti yang sama — persentase belanja minimal tidak boleh dipinjam
+        # untuk menjawab diskon per satuan berat yang tidak tertulis.
+        q_kuantitas = _kuantitas(pertanyaan)
+        if q_kuantitas and not any(q_kuantitas <= _kuantitas(s) for s in segmen):
+            return (
+                "konteks tidak memuat persentase yang cocok dengan kuantitas pertanyaan"
+            )
         return None
     if tipe == DURASI:
         if not any(

@@ -40,6 +40,23 @@ def test_durasi_berangka_tanpa_subjek_spesifik_tetap_lolos():
     assert a.periksa("Berapa lama?", [konteks]) is None
 
 
+def test_persen_dengan_kuantitas_harus_cocok_segmen():
+    # Diskon belanja minimal (rupiah) tidak boleh dipinjam untuk diskon 4 kg.
+    konteks = "belanja minimal 5.000.000 rupiah: diskon 3 persen;"
+    alasan = a.periksa(
+        "Berapa persen diskon untuk pembelian 4 kg kawat bendrat?", [konteks]
+    )
+    assert alasan is not None
+
+
+def test_diskon_volume_parafrasa_belanja_diterima():
+    konteks = "belanja minimal 5.000.000 rupiah: diskon 3 persen;"
+    assert (
+        a.periksa("Berapa minimal pembelian supaya dapat diskon volume?", [konteks])
+        is None
+    )
+
+
 def test_verifikasi_sitasi_menerima_angka_dari_chunk():
     konteks = [{"heading": "Harga", "text": "Harga distributor adalah Rp 138.000."}]
     assert a.verifikasi_sitasi("Harga adalah Rp 138000.", konteks) is None
