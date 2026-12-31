@@ -60,15 +60,18 @@ def migrasi():
     for sumber, (judul, tier, owner, klasifikasi) in SEED.items():
         simpan_dokumen(sumber, judul, tier, owner, klasifikasi)
 
-    # Akun demo untuk halaman /demo (auto-login hanya dari localhost,
-    # kredensial tertulis di demo.html). Idempoten: yang sudah ada
-    # dilewati — tanpa ini demo selalu gagal login 401 di instalasi baru.
+    # Akun demo untuk halaman /demo HANYA bila passwordnya diset di env
+    # (ONPREM_DEMO_ADMIN_PASSWORD / ONPREM_DEMO_PUBLIC_PASSWORD). Tanpa env,
+    # tidak ada akun bawaan yang dibuat — admin pertama dibuat lewat
+    # `python -m onprem_ai user create`. Idempoten: yang sudah ada dilewati.
+    from onprem_ai import settings
     from onprem_ai.auth import service as auth
 
-    for email, password, role in (
-        ("publik@onprem.local", "PublikAman2026!", "public"),
-        ("admin@onprem.local", "AdminRahasia2026!", "admin"),
-    ):
+    for peran, role in (("publik", "public"), ("admin", "admin")):
+        kredensial = settings.demo_akun(peran)
+        if kredensial is None:
+            continue
+        email, password = kredensial
         try:
             auth.buat_user(email, password, role)
         except auth.AuthError:

@@ -6,8 +6,8 @@ Contoh:
     python -m onprem_ai serve
     python scripts/stream_client.py "Apa saja kategori catatan kunjungan?"
 
-Kredensial dibaca dari environment, default ke akun demo di README
-(ONPREM_ADMIN_EMAIL / ONPREM_ADMIN_PASSWORD).
+Kredensial wajib dari environment (ONPREM_ADMIN_PASSWORD); tanpa itu skrip
+berhenti dengan pesan jelas — tidak ada password bawaan.
 """
 
 import json
@@ -18,7 +18,10 @@ import urllib.request
 
 BASE = os.environ.get("ONPREM_BASE_URL", "http://127.0.0.1:8788")
 EMAIL = os.environ.get("ONPREM_ADMIN_EMAIL", "admin@onprem.local")
-PASSWORD = os.environ.get("ONPREM_ADMIN_PASSWORD", "AdminRahasia2026!")
+PASSWORD = os.environ.get("ONPREM_ADMIN_PASSWORD", "")
+if not PASSWORD:
+    print("ONPREM_ADMIN_PASSWORD belum diatur di environment.", file=sys.stderr)
+    sys.exit(2)
 
 
 def login():

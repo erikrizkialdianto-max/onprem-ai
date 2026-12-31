@@ -312,10 +312,8 @@
     </main>
 
     <script>
-      const AKUN_LOKAL = {
-        publik: { email: "publik@onprem.local", password: "PublikAman2026!" },
-        admin: { email: "admin@onprem.local", password: "AdminRahasia2026!" },
-      };
+      // Kredensial demo tidak ada di halaman ini: login dilakukan server-side
+      // lewat POST /demo/login (localhost saja, password dari env server).
       const LOKAL = ["localhost", "127.0.0.1", "::1"].includes(location.hostname);
       const MODE_DEMO = new URLSearchParams(location.search).get("demo") === "1";
       const otomatis = LOKAL && MODE_DEMO;
@@ -341,14 +339,15 @@
       }
 
       async function login(nama) {
-        const akun = AKUN_LOKAL[nama];
-        if (!akun) throw new Error("kredensial demo tidak tersedia di host ini");
-        const r = await fetch("/auth/login", {
+        const r = await fetch("/demo/login", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify(akun),
+          body: JSON.stringify({ peran: nama }),
         });
-        if (!r.ok) throw new Error("login gagal (" + r.status + ")");
+        if (!r.ok) {
+          const j = await r.json().catch(() => null);
+          throw new Error(j?.detail || "login gagal (" + r.status + ")");
+        }
         return (await r.json()).token;
       }
 

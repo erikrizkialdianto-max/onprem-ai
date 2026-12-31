@@ -177,6 +177,39 @@ def demo():
     return FileResponse(DEMO_UI, media_type="text/html")
 
 
+class DemoLoginBody(BaseModel):
+    peran: str = Field(pattern=r"^(admin|publik)$")
+
+
+@app.post("/demo/login", include_in_schema=False)
+def demo_login(body: DemoLoginBody, request: Request):
+    """Login demo server-side: kredensial demo dibaca dari env di server dan
+    tidak pernah dikirim ke browser. Hanya untuk klien loopback."""
+    ip = request.client.host if request.client else "?"
+    if ip not in ("127.0.0.1", "::1", "testclient"):
+        raise HTTPException(status_code=403, detail="Login demo hanya dari localhost.")
+    kredensial = settings.demo_akun(body.peran)
+    if kredensial is None:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Akun demo belum diatur di server "
+                f"(env ONPREM_DEMO_{body.peran.upper()}_PASSWORD kosong)."
+            ),
+        )
+    if not _login_diizinkan(ip):
+        raise HTTPException(status_code=429, detail="Terlalu banyak percobaan login.")
+    email, password = kredensial
+    sesi = auth.login(
+        email, password, ip=ip, user_agent=request.headers.get("user-agent")
+    )
+    if not sesi:
+        repository.catat_gagal_login(ip)
+        raise HTTPException(status_code=401, detail="Login demo gagal.")
+    repository.hapus_gagal_login(ip)
+    return {"ok": True, **sesi}
+
+
 @app.get("/", include_in_schema=False)
 def akar():
     return FileResponse(DEMO_UI, media_type="text/html")

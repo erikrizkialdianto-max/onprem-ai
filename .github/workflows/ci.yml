@@ -163,14 +163,22 @@ jobs:
           docker compose logs qdrant
           exit 1
 
+      - name: Buat password uji acak per-run (tidak ada literal password)
+        run: |
+          python3 - <<'PY'
+          import os, secrets
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
+              for nama in ("ONPREM_DEMO_ADMIN_PASSWORD", "ONPREM_DEMO_PUBLIC_PASSWORD", "ONPREM_STAF_PASSWORD"):
+                  f.write(f"{nama}={secrets.token_urlsafe(24)}\n")
+          PY
+
       - name: Migrasi + seed
+        # Akun admin/publik demo dibuat db migrate dari env acak di atas.
         run: python -m onprem_ai db migrate
 
       - name: Buat akun uji (dipakai smoke_api)
-        # admin@ + publik@ sudah di-seed db migrate (password sama dengan
-        # demo) — hanya staf yang dibuat di sini.
         run: |
-          ONPREM_USER_PASSWORD='StafAman2026!' python -m onprem_ai user create --email staf@onprem.local --role restricted
+          ONPREM_USER_PASSWORD="$ONPREM_STAF_PASSWORD" python -m onprem_ai user create --email staf@onprem.local --role restricted
 
       - name: Ingest + isi Qdrant
         run: python -m onprem_ai ingest --qdrant --paksa
@@ -196,6 +204,10 @@ jobs:
           exit 1
 
       - name: Smoke API
+        env:
+          ONPREM_ADMIN_PASSWORD: ${{ env.ONPREM_DEMO_ADMIN_PASSWORD }}
+          ONPREM_PUBLIK_PASSWORD: ${{ env.ONPREM_DEMO_PUBLIC_PASSWORD }}
+          ONPREM_STAF_PASSWORD: ${{ env.ONPREM_STAF_PASSWORD }}
         run: python scripts/smoke_api.py
 
       - name: Red-team (Qdrant + PostgreSQL, termasuk drift tier)
