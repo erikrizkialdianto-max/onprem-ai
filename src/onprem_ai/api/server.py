@@ -84,10 +84,18 @@ class LoginBody(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class RiwayatPesan(BaseModel):
+    peran: Literal["pelanggan", "asisten", "user", "assistant"]
+    teks: str = Field(min_length=1, max_length=500)
+
+
 class AskBody(BaseModel):
     pertanyaan: str = Field(min_length=1, max_length=1000)
     k: int = Field(default=4, ge=1, le=10)
     mode: Literal["ekstraktif", "llm"] = "ekstraktif"
+    # Konteks percakapan untuk pertanyaan lanjutan (maks 6 pesan). Riwayat
+    # tidak mengubah tier/retrieval — hanya konteks prompt mode LLM.
+    riwayat: list[RiwayatPesan] | None = Field(default=None, max_length=6)
     # Diterima hanya supaya bisa ditolak dengan jelas. Tier tidak boleh dari body.
     user_tier: str | None = None
 
@@ -361,6 +369,7 @@ def ask(body: AskBody, user=Depends(pengguna_sekarang)):
                 user_tier=user["tier"],
                 pengguna=user,
                 tenant_id=tenant,
+                riwayat=[pesan.model_dump() for pesan in (body.riwayat or [])],
             )
             teks, disensor = acl.redaksi(hasil.get("jawaban") or "")
             hasil["jawaban"] = teks
@@ -374,10 +383,22 @@ def ask(body: AskBody, user=Depends(pengguna_sekarang)):
             pengguna=user,
             tenant_id=tenant,
         )
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except SystemExit as exc:  # generator LLM memakai SystemExit
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except (RuntimeError, SystemExit) as exc:
+        # Ollama mati/timeout/output invalid: mode ekstraktif adalah fallback,
+        # bukan 503 — jawaban bersitasi tetap tersedia. Streaming tetap 503
+        # karena tidak ada padanan ekstraktif yang sepadan untuk SSE.
+        if body.mode != "llm":
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        hasil_fallback = answer.ask(
+            body.pertanyaan,
+            user_tier=user["tier"],
+            k=body.k,
+            pengguna=user,
+            tenant_id=tenant,
+        )
+        hasil_fallback["fallback"] = "ekstraktif"
+        hasil_fallback["fallback_alasan"] = str(exc)[:300]
+        return hasil_fallback
 
 
 @app.post("/ask/stream")
@@ -413,6 +434,7 @@ def ask_stream(body: AskBody, user=Depends(pengguna_sekarang)):
                 pengguna=user,
                 channel="api-stream",
                 tenant_id=tenant,
+                riwayat=[pesan.model_dump() for pesan in (body.riwayat or [])],
             ):
                 yield f"event: {ev['event']}\ndata: {json.dumps(ev['data'], ensure_ascii=False)}\n\n"
         except RuntimeError as exc:

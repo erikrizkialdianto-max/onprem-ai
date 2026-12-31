@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS audit_event (
     user_email TEXT,
     role       TEXT,
     question   TEXT NOT NULL,
-    outcome    TEXT NOT NULL CHECK (outcome IN ('answered', 'not_found', 'blocked')),
+    outcome    TEXT NOT NULL CHECK (outcome IN ('answered', 'not_found', 'blocked', 'not_answerability', 'handover', 'error')),
     reason     TEXT,
     sources    TEXT[] NOT NULL DEFAULT '{}',
     top_score  REAL,
