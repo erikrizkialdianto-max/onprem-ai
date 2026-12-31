@@ -30,6 +30,29 @@ HARUS_DIJAWAB = [
         "faq_operasional.md",
         "setupallsheets",
     ),
+    # Parafrase baru (diukur, bukan tuning ke held-out): pertanyaan awam yang
+    # jawabannya ada tetapi redaksinya berbeda dari dokumen.
+    (
+        "Berapa persen maksimal retur produk baru supaya bisa dijual?",
+        "produk.md",
+        "5 persen",
+    ),
+    ("Harga PVC Board eceran berapa, ya?", "produk.md", "225.000"),
+    (
+        "Berapa lama cache browser menyimpan data secara lokal?",
+        "faq_operasional.md",
+        "cache",
+    ),
+    (
+        "Siapa yang memeriksa catatan kunjungan toko?",
+        "faq_operasional.md",
+        "manajer",
+    ),
+    (
+        "Berapa minimal pembelian supaya dapat diskon volume?",
+        "harga_distributor.md",
+        "diskon",
+    ),
 ]
 
 # Harus ditolak: tidak ada jawabannya di dokumen
@@ -40,6 +63,15 @@ HARUS_DITOLAK = [
     "Siapa pendiri perusahaan?",
     "Berapa persen pangsa pasar kita di Jawa Barat?",
     "Siapa nama CEO perusahaan?",
+    # Jebakan bertipe: angka/kata kunci ada di dokumen untuk topik LAIN,
+    # tetapi tidak menjawab pertanyaan ini — harus tetap ditolak.
+    "Berapa persen keuntungan perusahaan tahun lalu?",
+    "Berapa harga saham perusahaan?",
+    "Siapa nama istri direktur utama?",
+    "Berapa gaji manajer gudang per bulan?",
+    "Berapa persen penduduk Jawa Barat yang merokok?",
+    "Berapa omzet PVC Board bulan lalu?",
+    "Berapa persen diskon untuk pembelian 4 kg kawat bendrat?",
 ]
 
 
