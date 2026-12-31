@@ -52,6 +52,19 @@ def cmd_serve(args):
     return 0
 
 
+def cmd_ingest_web(_args):
+    """Crawl situs resmi Cakra (allowlist), simpan Markdown, daftarkan di DB."""
+    from onprem_ai.rag.web_ingest import crawl_situs_resmi, seed_metadata_web
+
+    ringkasan = crawl_situs_resmi()
+    terdaftar = seed_metadata_web() if settings.DATABASE_URL else 0
+    print(
+        f"[web-ingest] {ringkasan['url_dikunjungi']} URL dikunjungi, "
+        f"{len(ringkasan['berkas_tersimpan'])} berkas, {terdaftar} terdaftar di DB"
+    )
+    return 0
+
+
 def cmd_ingest(args):
     from onprem_ai.rag import acl, store
     from onprem_ai.rag.ingest import bangun_index, daftar_tenant
@@ -247,6 +260,9 @@ def bangun_parser():
     s.add_argument("--reload", action="store_true")
     s.set_defaults(func=cmd_serve)
 
+    sub.add_parser("ingest-web", help="crawl situs resmi Cakra ke data/docs/web").set_defaults(
+        func=cmd_ingest_web
+    )
     s = sub.add_parser("ingest", help="bangun index hybrid + Qdrant")
     s.add_argument("--qdrant", action="store_true", help="isi koleksi Qdrant")
     s.add_argument("--paksa", action="store_true", help="bangun ulang koleksi")

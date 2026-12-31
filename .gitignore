@@ -12,3 +12,7 @@ __pycache__/
 *.egg-info/
 build/
 dist/
+
+# Hasil crawl situs resmi (dibangun ulang dengan ingest-web)
+data/docs/web/
+
