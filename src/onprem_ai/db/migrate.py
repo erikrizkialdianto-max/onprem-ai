@@ -38,6 +38,12 @@ SEED = {
         "tim-keamanan",
         "rahasia",
     ),
+    "tanya-jawab-syarat-agen.md": (
+        "Tanya Jawab: Syarat Menjadi Mitra Agen",
+        "public",
+        "tim-sales",
+        "internal",
+    ),
 }
 
 

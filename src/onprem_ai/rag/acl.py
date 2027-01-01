@@ -45,6 +45,7 @@ STATIC_POLICY = {
     "kebijakan_retur.md": PUBLIC,
     "kebijakan_keamanan.md": RESTRICTED,
     "harga_distributor.md": RESTRICTED,
+    "tanya-jawab-syarat-agen.md": PUBLIC,
 }
 
 # Peta tier per tenant. Nama file boleh sama di dua tenant (mis. produk.md)

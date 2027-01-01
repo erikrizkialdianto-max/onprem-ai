@@ -56,13 +56,31 @@ class JsonFormatter(logging.Formatter):
 
 
 def pasang_logging() -> logging.Logger:
-    """Pasang formatter JSON pada logger 'onprem' (idempoten)."""
+    """Pasang formatter JSON pada logger 'onprem' (idempoten).
+
+    Dua tujuan: stderr (terlihat di console/launcher) DAN berkas rotasi
+    storage/onprem.log yang selalu APPEND (tidak pernah ditimpa saat
+    restart; rotasi 5 MB x 3 berkas lama).
+    """
     logger = logging.getLogger("onprem")
     if not any(getattr(h, "_onprem_json", False) for h in logger.handlers):
         handler = logging.StreamHandler()
         handler.setFormatter(JsonFormatter())
         handler._onprem_json = True  # type: ignore[attr-defined]
         logger.addHandler(handler)
+    if not any(getattr(h, "_onprem_file", False) for h in logger.handlers):
+        from logging.handlers import RotatingFileHandler
+
+        from onprem_ai import settings
+
+        log_path = settings.STORAGE_DIR / "onprem.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        file_handler = RotatingFileHandler(
+            log_path, maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8"
+        )
+        file_handler.setFormatter(JsonFormatter())
+        file_handler._onprem_file = True  # type: ignore[attr-defined]
+        logger.addHandler(file_handler)
     logger.setLevel(logging.INFO)
     logger.propagate = False
     return logger

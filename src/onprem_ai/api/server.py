@@ -128,7 +128,7 @@ class RiwayatPesan(BaseModel):
 
 class AskBody(BaseModel):
     pertanyaan: str = Field(min_length=1, max_length=1000)
-    k: int = Field(default=4, ge=1, le=10)
+    k: int = Field(default=3, ge=1, le=10)
     mode: Literal["ekstraktif", "llm"] = "ekstraktif"
     # Konteks percakapan untuk pertanyaan lanjutan (maks 6 pesan). Riwayat
     # tidak mengubah tier/retrieval — hanya konteks prompt mode LLM.
