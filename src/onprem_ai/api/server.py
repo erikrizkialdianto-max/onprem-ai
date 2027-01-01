@@ -392,6 +392,28 @@ def ubah_tier_dokumen(sumber: str, body: TierBody, user=Depends(hanya_admin)):
     }
 
 
+PESAN_FALLBACK_AMAN = "Baik Kak, mohon ditunggu ya, kami cek dulu ke tim terkait."
+
+
+def _pesan_aman_fallback(alasan: str, user_tier: str, durasi_s: float) -> dict:
+    """Respons saat LLM gagal: pesan aman + penanda, BUKAN teks chunk."""
+    return {
+        "ok": False,
+        "mode": "llm",
+        "fallback": "pesan-aman",
+        "fallback_alasan": alasan[:300],
+        "fallback_durasi_s": durasi_s,
+        "ditolak": True,
+        "handover": True,
+        "alasan": "llm-gagal",
+        "jawaban": PESAN_FALLBACK_AMAN,
+        "sitasi": [],
+        "skor_teratas": 0,
+        "user_tier": user_tier,
+        "diredaksi": 0,
+    }
+
+
 @app.post("/ask")
 def ask(body: AskBody, user=Depends(pengguna_sekarang)):
     if body.user_tier is not None:
@@ -407,6 +429,7 @@ def ask(body: AskBody, user=Depends(pengguna_sekarang)):
     tenant = _tenant(user)
     acl.set_tier_map(repository.dokumen_tier(tenant), tenant)
 
+    mulai_llm = time.perf_counter()
     try:
         if body.mode == "llm":
             hasil = generate.jawab_llm(
@@ -430,21 +453,23 @@ def ask(body: AskBody, user=Depends(pengguna_sekarang)):
             tenant_id=tenant,
         )
     except (RuntimeError, SystemExit) as exc:
-        # Ollama mati/timeout/output invalid: mode ekstraktif adalah fallback,
-        # bukan 503 — jawaban bersitasi tetap tersedia. Streaming tetap 503
-        # karena tidak ada padanan ekstraktif yang sepadan untuk SSE.
+        durasi_s = (
+            round(time.perf_counter() - mulai_llm, 1) if body.mode == "llm" else 0
+        )
+        # Error asli WAJIB terlihat di log: jenis, pesan, durasi.
+        _logger_akses.error(
+            "llm gagal",
+            extra={
+                "galat": f"{type(exc).__name__}: {exc}",
+                "durasi_ms": durasi_s * 1000,
+                "mode_llm": body.mode,
+            },
+        )
         if body.mode != "llm":
             raise HTTPException(status_code=503, detail=str(exc)) from exc
-        hasil_fallback = answer.ask(
-            body.pertanyaan,
-            user_tier=user["tier"],
-            k=body.k,
-            pengguna=user,
-            tenant_id=tenant,
-        )
-        hasil_fallback["fallback"] = "ekstraktif"
-        hasil_fallback["fallback_alasan"] = str(exc)[:300]
-        return hasil_fallback
+        # Fallback aman: JANGAN jadikan teks chunk sebagai jawaban. Pesan
+        # serah standar + penanda fallback (klien wajib menandainya di UI).
+        return _pesan_aman_fallback(str(exc), user["tier"], durasi_s)
 
 
 @app.post("/ask/stream")

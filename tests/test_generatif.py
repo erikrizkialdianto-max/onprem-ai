@@ -67,6 +67,87 @@ def test_jawab_llm_prompt_layanan_dan_riwayat(monkeypatch):
     assert "Produk plafon tahan air apa?" in muatan["prompt"]
 
 
+def test_sapaan_murni_dibalas_tanpa_retrieval(monkeypatch):
+    def gagal(*a, **k):
+        raise AssertionError("retrieval tidak boleh dipanggil untuk sapaan murni")
+
+    monkeypatch.setattr(generate, "retrieve", gagal)
+    monkeypatch.setattr(acl, "periksa_input", lambda teks: None)
+    monkeypatch.setattr(generate.audit, "catat", lambda **k: None)
+    hasil = generate.jawab_llm("Halo kak", user_tier="public")
+    assert hasil["ok"] and not hasil["ditolak"]
+    assert hasil["jawaban"] == "Halo Kak, ada yang bisa kami bantu?"
+    assert hasil["sitasi"] == []
+
+
+def test_done_reason_length_retry_sekali_lebih_besar(monkeypatch):
+    _palsu(
+        monkeypatch,
+        {
+            "balasan": "Retur maksimal 5 persen, Kak.",
+            "sumber": ["produk.md"],
+            "handover": False,
+            "alasan": "",
+        },
+    )
+    panggilan = []
+
+    def panggilan_berurutan(prompt, timeout=300, num_predict=200, skema=None):
+        panggilan.append({"timeout": timeout, "num_predict": num_predict})
+        if len(panggilan) == 1:
+            return {
+                "response": '{"balasan": "terpotong',
+                "done_reason": "length",
+                "eval_count": 700,
+            }
+        return {
+            "response": json.dumps(
+                {
+                    "balasan": "Retur maksimal 5 persen, Kak.",
+                    "sumber": ["produk.md"],
+                    "handover": False,
+                    "alasan": "",
+                }
+            ),
+            "done_reason": "stop",
+            "prompt_eval_count": 10,
+            "eval_count": 42,
+        }
+
+    monkeypatch.setattr(generate, "_panggil_ollama", panggilan_berurutan)
+    hasil = generate.jawab_llm("Berapa persen retur maksimalnya?", user_tier="public")
+    assert hasil["ok"] and not hasil["ditolak"]
+    assert hasil["done_reason"] == "stop"
+    assert hasil["token"]["output"] == 42
+    assert [p["num_predict"] for p in panggilan] == [700, 1400]
+    assert [p["timeout"] for p in panggilan] == [600, 900]
+
+
+def test_done_reason_length_sesudah_retry_lempar_error(monkeypatch):
+    _palsu(
+        monkeypatch,
+        {"balasan": "x", "sumber": [], "handover": False, "alasan": ""},
+    )
+    panggilan = []
+
+    def selalu_potong(prompt, timeout=300, num_predict=200, skema=None):
+        panggilan.append(num_predict)
+        return {
+            "response": '{"balasan": "terpotong',
+            "done_reason": "length",
+            "eval_count": num_predict,
+        }
+
+    monkeypatch.setattr(generate, "_panggil_ollama", selalu_potong)
+    try:
+        generate.jawab_llm("Berapa persen retur maksimalnya?", user_tier="public")
+    except RuntimeError as exc:
+        assert "sesudah retry" in str(exc)
+    else:
+        raise AssertionError("seharusnya RuntimeError agar server membalas pesan aman")
+    assert panggilan == [700, 1400]
+
+
 def test_jawab_llm_handover(monkeypatch):
     _palsu(
         monkeypatch,

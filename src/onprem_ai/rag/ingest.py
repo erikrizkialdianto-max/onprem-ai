@@ -8,6 +8,7 @@ Dua representasi disimpan sekaligus (hybrid retrieval):
 Jalankan:  python -m onprem_ai ingest
 """
 
+import html as html_lib
 import re
 from pathlib import Path
 
@@ -66,6 +67,23 @@ def baca_dokumen(docs_dir=None, tenant_id=acl.DEFAULT_TENANT):
     return hasil
 
 
+_BARIS_METADATA = re.compile(r"^(Sumber|Diambil):\s*\S+")
+
+
+def bersihkan_teks_sumber(teks: str) -> str:
+    """Bersihkan teks sumber sebelum dipecah: decode entitas HTML dan buang
+    baris metadata crawl (Sumber:/Diambil:) serta chrome situs. Metadata
+    crawl yang sah kini tinggal di berkas .meta.json, bukan isi dokumen."""
+    teks = html_lib.unescape(teks or "")
+    baris = []
+    for b in teks.splitlines():
+        polos = b.strip()
+        if _BARIS_METADATA.match(polos) or polos.upper() == "HUBUNGI KAMI":
+            continue
+        baris.append(b)
+    return "\n".join(baris)
+
+
 def _bersih_baris(baris):
     baris = re.sub(r"^[>*\-\s]+", "", baris).strip()
     baris = re.sub(r"^\d+[.)]\s+", "", baris).strip()
@@ -73,18 +91,37 @@ def _bersih_baris(baris):
 
 
 def bagian_markdown(teks):
-    """Pecah dokumen per judul Markdown. Kembalikan list (judul, list_baris)."""
-    bagian, judul, buf = [], "Umum", []
+    """Pecah dokumen per judul Markdown. Kembalikan list (judul, list_baris).
+
+    Bagian yang isinya hanya judul/tanggal/metadata (<80 karakter efektif)
+    TIDAK menjadi chunk sendiri: barisnya digabung ke bagian berikutnya,
+    supaya judul ikut terbawa chunk isi di bawahnya dan tidak mengotori
+    peringkat retrieval sebagai chunk kosong.
+    """
+    mentah, judul, buf = [], "Umum", []
     for baris in teks.splitlines():
         m = re.match(r"^(#{1,6})\s+(.*)$", baris)
         if m:
             if any(b.strip() for b in buf):
-                bagian.append((judul, buf))
+                mentah.append((judul, buf))
             judul, buf = m.group(2).strip(), []
         else:
             buf.append(baris)
     if any(b.strip() for b in buf):
-        bagian.append((judul, buf))
+        mentah.append((judul, buf))
+
+    bagian = []
+    prefix = []
+    for judul_bagian, baris_bagian in mentah:
+        isi = "\n".join(baris_bagian).strip()
+        if len(isi) < 80 and not isi.startswith("|"):
+            prefix.extend(baris_bagian)
+            continue
+        bagian.append((judul_bagian, prefix + baris_bagian))
+        prefix = []
+    if prefix and bagian:
+        judul_terakhir, baris_terakhir = bagian[-1]
+        bagian[-1] = (judul_terakhir, baris_terakhir + prefix)
     return bagian
 
 
@@ -175,8 +212,15 @@ def _chunks_tenant(tenant_id, docs_dir=None):
         # `tenant_id::` membuat dua tenant dengan nama file sama tidak
         # bertabrakan di index maupun payload Qdrant.
         nomor = 0
-        for judul, baris in bagian_markdown(teks):
+        for judul, baris in bagian_markdown(bersihkan_teks_sumber(teks)):
             for potongan in pecah_bagian(judul, baris):
+                # Chunk nyaris kosong (judul/tanggal/menu situs) tidak pernah
+                # menjawab apa pun, tetapi skor embeddingnya tinggi karena
+                # isinya kata-kata judul yang sama dengan pertanyaan —
+                # mereka memenuhi peringkat atas dan mendorong chunk isi
+                # keluar dari top-k. Baris tabel selalu dipertahankan.
+                if len(potongan.strip()) < 80 and not potongan.lstrip().startswith("|"):
+                    continue
                 chunks.append(
                     {
                         "id": f"{tenant_id}::{sumber}#{nomor}",
