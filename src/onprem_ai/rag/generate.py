@@ -13,6 +13,7 @@ Jalankan demo:  python scripts/rag/generate.py
 """
 
 import json
+import logging
 import re
 import time
 import urllib.error
@@ -24,6 +25,8 @@ from onprem_ai.rag.retrieval import _tidak_ditemukan, retrieve
 
 OLLAMA_URL = settings.OLLAMA_URL
 MODEL = settings.RAG_MODEL
+
+_logger_llm = logging.getLogger("onprem.llm")
 
 SKOR_MIN = 0.22
 MAKS_KONTEKS = 4
@@ -122,6 +125,9 @@ Balas sapaannya dengan ramah dan tanyakan apa yang bisa dibantu
 Balas hanya JSON:
 {"balasan": "...", "sumber": ["nama_dokumen"],
  "handover": true/false, "alasan": "singkat"}
+Isi balasan singkat: maksimal 4 kalimat; bila berupa daftar syarat,
+maksimal 5 poin singkat. Kolom sumber cukup nama dokumennya saja,
+jangan sertakan kutipan teks.
 
 # CEK SEBELUM MENJAWAB
 Apakah setiap angka dan klaim ada di konteks? Bila tidak, hapus
@@ -450,13 +456,35 @@ def jawab_llm(
         .replace("{riwayat}", _susun_riwayat(riwayat))
         .replace("{pesan}", pertanyaan)
     )
-    # num_predict besar: JSON terpotong di tengah adalah penyebab utama
-    # parse gagal -> fallback. 512 token cukup untuk 2-4 kalimat + JSON.
+    # Batas token dari env (default 700). Structured output menjaga bentuk
+    # JSON, tetapi tidak mencegah terpotong — itu dicek lewat done_reason:
+    # bila "length", catat sebagai jawaban terpotong dan retry SEKALI
+    # dengan batas 2x (maks 1600). Timeout diperpanjang karena model CPU
+    # untuk jawaban panjang bisa jauh lebih lambat.
+    batas_token = settings.LLM_NUM_PREDICT
     data = _panggil_ollama(
         prompt_layanan,
-        num_predict=512,
+        timeout=600,
+        num_predict=batas_token,
         skema=SKEMA_LAYANAN,
     )
+    if data.get("done_reason") == "length":
+        batas_retry = min(batas_token * 2, 1600)
+        _logger_llm.warning(
+            "jawaban terpotong (done_reason=length), retry dengan batas lebih besar",
+            extra={
+                "galat": f"num_predict {batas_token} -> {batas_retry}",
+                "mode_llm": "llm",
+            },
+        )
+        data = _panggil_ollama(
+            prompt_layanan,
+            timeout=900,
+            num_predict=batas_retry,
+            skema=SKEMA_LAYANAN,
+        )
+        if data.get("done_reason") == "length":
+            raise RuntimeError("jawaban terpotong (done_reason=length) sesudah retry")
     try:
         keluaran_model = json.loads((data.get("response") or "").strip())
     except json.JSONDecodeError as exc:
@@ -534,6 +562,7 @@ def jawab_llm(
         "sitasi": sitasi,
         "skor_teratas": skor,
         "detik": round(time.perf_counter() - mulai, 1),
+        "done_reason": data.get("done_reason"),
         "token": {
             "prompt": data.get("prompt_eval_count") or 0,
             "output": data.get("eval_count") or 0,

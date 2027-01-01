@@ -83,6 +83,9 @@ AUDIT_RETENTION_DAYS = int(os.environ.get("AUDIT_RETENTION_DAYS", "365"))
 
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 RAG_MODEL = os.environ.get("RAG_MODEL", "qwen2.5:1.5b")
+# Batas token keluaran LLM (bisa diatur tanpa ubah kode). Terlalu kecil =
+# JSON terpotong -> parse gagal -> fallback. Retry memakai 2x batas ini.
+LLM_NUM_PREDICT = int(os.environ.get("LLM_NUM_PREDICT", "700"))
 
 # --- MCP ------------------------------------------------------------------
 # Transport HTTP hanya untuk jaringan tepercaya; tetap wajib token sesi.
