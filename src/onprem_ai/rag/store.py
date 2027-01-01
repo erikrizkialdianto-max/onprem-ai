@@ -98,6 +98,7 @@ def _payload(chunk, hash_isi):
         "source_file": chunk["source"],
         "tenant_id": chunk.get("tenant_id") or acl.DEFAULT_TENANT,
         "section_title": chunk["heading"],
+        "topik": chunk.get("topik") or "umum",
         "content": chunk["text"],
         "access_tier": acl.tier_dokumen(
             chunk["source"], chunk.get("tenant_id") or acl.DEFAULT_TENANT

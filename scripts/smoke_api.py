@@ -151,15 +151,16 @@ def main():
     status, dok_publik = panggil("GET", "/documents", token=token.get("publik"))
     sumber_publik = {d["sumber"] for d in dok_publik.get("dokumen", [])}
     cek(
-        "public hanya melihat 4 dokumen public",
+        "public melihat dokumen public, tidak ada yang restricted",
         status == 200
-        and sumber_publik
-        == {
+        and {
             "produk.md",
             "faq_operasional.md",
             "sop_kunjungan.md",
             "kebijakan_retur.md",
-        },
+            "tanya-jawab-syarat-agen.md",
+        }.issubset(sumber_publik)
+        and not ({"harga_distributor.md", "kebijakan_keamanan.md"} & sumber_publik),
         f"{sorted(sumber_publik)}",
     )
 

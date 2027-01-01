@@ -21,6 +21,6 @@ KASUS = [
         "Wilayah mana saja yang dibuka untuk agen baru?",
         ["kalimantan utara", "kalimantan timur"],
     ),
-    ("Papua dilayani melalui jaringan apa?", ["sulawesi", "papua"]),
+    ("Papua dilayani melalui jaringan apa?", ["papua", "sulselbar"]),
     ("Nomor telepon kantor PT Cakra Guna Karya Nusa berapa?", ["455888"]),
 ]

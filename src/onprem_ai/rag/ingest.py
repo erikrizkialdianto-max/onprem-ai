@@ -211,6 +211,14 @@ def _chunks_tenant(tenant_id, docs_dir=None):
         # (mis. faq_operasional.md#0) dan lookup berdasarkan id jadi salah.
         # `tenant_id::` membuat dua tenant dengan nama file sama tidak
         # bertabrakan di index maupun payload Qdrant.
+        # Metadata topik: chunk artikel mitra agen + entri kurasi hanya boleh
+        # masuk konteks untuk pertanyaan yang menyebut agen/mitra
+        # (ditegakkan di retrieval/generate, bukan daftar kata terlarang).
+        topik = (
+            "agen"
+            if (sumber == "tanya-jawab-syarat-agen.md" or "mitra-agen" in sumber)
+            else "umum"
+        )
         nomor = 0
         for judul, baris in bagian_markdown(bersihkan_teks_sumber(teks)):
             for potongan in pecah_bagian(judul, baris):
@@ -228,6 +236,7 @@ def _chunks_tenant(tenant_id, docs_dir=None):
                         "tenant_id": tenant_id,
                         "heading": judul,
                         "text": potongan,
+                        "topik": topik,
                     }
                 )
                 nomor += 1

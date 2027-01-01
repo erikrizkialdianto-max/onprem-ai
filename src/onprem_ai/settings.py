@@ -99,11 +99,26 @@ if not SINONIM_RETRIEVAL:
         "daftar": ["registrasi", "pendaftaran"],
     }
 
+# Istilah yang membuat jalan pintas kurasi boleh menyala: pertanyaan harus
+# menyebut salah satunya (agen/mitra). Override lewat env KURASI_TERMS_JSON
+# berupa daftar JSON, contoh: ["agen", "mitra", "keagenan"]
+try:
+    KATA_KURASI = _json.loads(os.environ.get("KURASI_TERMS_JSON", "") or "[]")
+    if not isinstance(KATA_KURASI, list):
+        KATA_KURASI = []
+except _json.JSONDecodeError:
+    KATA_KURASI = []
+if not KATA_KURASI:
+    KATA_KURASI = ["agen", "mitra", "keagenan"]
+
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 RAG_MODEL = os.environ.get("RAG_MODEL", "qwen2.5:1.5b")
 # Batas token keluaran LLM (bisa diatur tanpa ubah kode). Terlalu kecil =
 # JSON terpotong -> parse gagal -> fallback. Retry memakai 2x batas ini.
 LLM_NUM_PREDICT = int(os.environ.get("LLM_NUM_PREDICT", "700"))
+# keep_alive Ollama: Nyalakan HANYA bila RAM cukup (menahan model ~1,2 GB
+# di RAM; hemat ~9 dtk load ulang). Kosong = default bawaan Ollama.
+LLM_KEEP_ALIVE = os.environ.get("LLM_KEEP_ALIVE", "").strip()
 
 # --- MCP ------------------------------------------------------------------
 # Transport HTTP hanya untuk jaringan tepercaya; tetap wajib token sesi.
