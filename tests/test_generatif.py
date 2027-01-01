@@ -123,6 +123,31 @@ def test_done_reason_length_retry_sekali_lebih_besar(monkeypatch):
     assert [p["timeout"] for p in panggilan] == [600, 900]
 
 
+def test_done_reason_length_sesudah_retry_lempar_error(monkeypatch):
+    _palsu(
+        monkeypatch,
+        {"balasan": "x", "sumber": [], "handover": False, "alasan": ""},
+    )
+    panggilan = []
+
+    def selalu_potong(prompt, timeout=300, num_predict=200, skema=None):
+        panggilan.append(num_predict)
+        return {
+            "response": '{"balasan": "terpotong',
+            "done_reason": "length",
+            "eval_count": num_predict,
+        }
+
+    monkeypatch.setattr(generate, "_panggil_ollama", selalu_potong)
+    try:
+        generate.jawab_llm("Berapa persen retur maksimalnya?", user_tier="public")
+    except RuntimeError as exc:
+        assert "sesudah retry" in str(exc)
+    else:
+        raise AssertionError("seharusnya RuntimeError agar server membalas pesan aman")
+    assert panggilan == [700, 1400]
+
+
 def test_jawab_llm_handover(monkeypatch):
     _palsu(
         monkeypatch,

@@ -1,6 +1,6 @@
 """Uji crawler situs resmi: allowlist, pembersihan HTML, dan penolakan host asing."""
 
-from onprem_ai.rag.ingest import bersihkan_teks_sumber
+from onprem_ai.rag.ingest import bagian_markdown, bersihkan_teks_sumber
 from onprem_ai.rag.web_ingest import bersihkan_teks, host_diizinkan, html_ke_markdown
 
 
@@ -57,6 +57,19 @@ def test_bersihkan_teks_buang_sumber_diambil_dan_chrome():
     assert "Diambil:" not in bersih_index
     assert "HUBUNGI KAMI" not in bersih_index
     assert "Isi & jawaban." in bersih_index
+
+
+def test_bagian_pendek_digabung_ke_berikutnya():
+    teks = "# Judul Halaman\n\nSeptember 18, 2026 admin\n\n## Syarat Agen\n\n" + (
+        "Isi syarat lengkap. " * 8
+    )
+    bagian = bagian_markdown(teks)
+    assert len(bagian) == 1
+    judul, baris = bagian[0]
+    assert judul == "Syarat Agen"
+    gabungan = "\n".join(baris)
+    assert "Judul Halaman" in gabungan or "September 18, 2026" in gabungan
+    assert "Isi syarat lengkap" in gabungan
 
 
 def test_fallback_pesan_aman_tidak_memuat_teks_chunk():

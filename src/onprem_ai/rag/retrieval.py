@@ -35,6 +35,20 @@ SKOR_MIN = 0.22
 MIN_COVERAGE = 0.25
 MAKS_PANJANG_JAWABAN = 700
 
+
+# Perluasan sinonim sempit KHUSUS retrieval (bukan gerbang jawaban),
+# dikonfigurasi di settings.SINONIM_RETRIEVAL (env RETRIEVAL_SINONIM_JSON).
+# Contoh masalahnya: pertanyaan "syarat menjadi mitra" di dokumen dijawab
+# dengan frasa "kesiapan yang menjadi pertimbangan" — tanpa perluasan ini
+# chunk daftar syarat kalah dari chunk judul/intro yang kata-katanya persis
+# pertanyaan. Daftarnya kecil dan terukur (scripts/eval_retrieval_varian.py).
+def _perluas_istilah(istilah):
+    tambahan = set()
+    for kata in istilah:
+        tambahan.update(settings.SINONIM_RETRIEVAL.get(kata, ()))
+    return set(istilah) | tambahan, tambahan
+
+
 STOPWORD = {
     "apa",
     "apakah",
@@ -180,10 +194,11 @@ def retrieve(pertanyaan, k=4, user_tier=TANPA_ACL_EVAL, tenant_id=acl.DEFAULT_TE
     vektor /= np.linalg.norm(vektor) + 1e-9
     sim_embedding = d["embeddings"][idx] @ vektor
 
-    q = d["vectorizer"].transform([pertanyaan])
+    istilah, tambahan = _perluas_istilah(_kata(pertanyaan))
+    kueri_tfidf = pertanyaan + (" " + " ".join(sorted(tambahan)) if tambahan else "")
+    q = d["vectorizer"].transform([kueri_tfidf])
     sim_tfidf = cosine_similarity(q, d["matrix"][idx])[0]
 
-    istilah = _kata(pertanyaan)
     bobot = _bobot_kata(d)
     total_bobot = sum(bobot(w) for w in istilah) or 1.0
 
@@ -251,10 +266,11 @@ def retrieve_qdrant(
     idx = [i for i, _ in pasangan]
     sim_emb = [float(p.score) for _, p in pasangan]
 
-    q = d["vectorizer"].transform([pertanyaan])
+    istilah, tambahan = _perluas_istilah(_kata(pertanyaan))
+    kueri_tfidf = pertanyaan + (" " + " ".join(sorted(tambahan)) if tambahan else "")
+    q = d["vectorizer"].transform([kueri_tfidf])
     sim_tfidf = cosine_similarity(q, d["matrix"][idx])[0]
 
-    istilah = _kata(pertanyaan)
     bobot = _bobot_kata(d)
     total_bobot = sum(bobot(w) for w in istilah) or 1.0
 

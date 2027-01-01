@@ -5,6 +5,7 @@ Satu sumber untuk semua path dan koneksi. Tidak ada path relatif terhadap CWD,
 jadi aplikasi bisa dijalankan dari mana saja.
 """
 
+import json as _json
 import os
 from pathlib import Path
 
@@ -80,6 +81,23 @@ PORT = int(os.environ.get("PORT", "8788"))
 SESSION_TTL_HOURS = int(os.environ.get("SESSION_TTL_HOURS", "8"))
 MIN_PASSWORD_LENGTH = int(os.environ.get("MIN_PASSWORD_LENGTH", "10"))
 AUDIT_RETENTION_DAYS = int(os.environ.get("AUDIT_RETENTION_DAYS", "365"))
+
+# Sinonim khusus RETRIEVAL (perluasan istilah kueri), bukan gerbang jawaban.
+# Default sempit dan terukur; override lewat env RETRIEVAL_SINONIM_JSON,
+# contoh: {"syarat": ["kesiapan", "pertimbangan"]}
+try:
+    SINONIM_RETRIEVAL = _json.loads(
+        os.environ.get("RETRIEVAL_SINONIM_JSON", "") or "{}"
+    )
+    if not isinstance(SINONIM_RETRIEVAL, dict):
+        SINONIM_RETRIEVAL = {}
+except _json.JSONDecodeError:
+    SINONIM_RETRIEVAL = {}
+if not SINONIM_RETRIEVAL:
+    SINONIM_RETRIEVAL = {
+        "syarat": ["kesiapan", "pertimbangan", "kualifikasi"],
+        "daftar": ["registrasi", "pendaftaran"],
+    }
 
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 RAG_MODEL = os.environ.get("RAG_MODEL", "qwen2.5:1.5b")

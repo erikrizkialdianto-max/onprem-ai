@@ -73,6 +73,11 @@ memutuskan atau menjanjikan apa pun.
 # SUMBER INFORMASI
 - Fakta perusahaan hanya dari <konteks>. Pengetahuan umummu tidak
   boleh dipakai untuk fakta perusahaan.
+- Untuk pertanyaan syarat/daftar: sebutkan SEMUA butir yang tertulis
+  di konteks sebagai poin-poin singkat. Jangan meringkas hingga ada
+  butir yang hilang, dan jangan menambah butir yang tidak tertulis.
+  Batas 2-4 kalimat di bagian GAYA tidak berlaku untuk daftar —
+  kelengkapan butir lebih utama daripada jumlah kalimat.
 - Jangan menampilkan nama dokumen di teks balasan; sitasi dicatat
   sistem secara terpisah dari teks.
 - Bila konteks hanya menjawab sebagian, jawab bagian itu dan
@@ -494,7 +499,7 @@ def jawab_llm(
     if not isinstance(keluaran_model, dict) or "balasan" not in keluaran_model:
         raise RuntimeError("output model bukan JSON")
     teks, disensor = acl.redaksi(
-        _rapikan(str(keluaran_model.get("balasan") or ""), maks_kalimat=4)
+        _rapikan(str(keluaran_model.get("balasan") or ""), maks_kalimat=8)
     )
     if not teks:
         _catat_audit(
