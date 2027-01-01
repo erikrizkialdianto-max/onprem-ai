@@ -8,6 +8,7 @@ Dua representasi disimpan sekaligus (hybrid retrieval):
 Jalankan:  python -m onprem_ai ingest
 """
 
+import html as html_lib
 import re
 from pathlib import Path
 
@@ -64,6 +65,23 @@ def baca_dokumen(docs_dir=None, tenant_id=acl.DEFAULT_TENANT):
         sumber = p.relative_to(dasar).as_posix()
         hasil.append((sumber, p.read_text(encoding="utf-8")))
     return hasil
+
+
+_BARIS_METADATA = re.compile(r"^(Sumber|Diambil):\s*\S+")
+
+
+def bersihkan_teks_sumber(teks: str) -> str:
+    """Bersihkan teks sumber sebelum dipecah: decode entitas HTML dan buang
+    baris metadata crawl (Sumber:/Diambil:) serta chrome situs. Metadata
+    crawl yang sah kini tinggal di berkas .meta.json, bukan isi dokumen."""
+    teks = html_lib.unescape(teks or "")
+    baris = []
+    for b in teks.splitlines():
+        polos = b.strip()
+        if _BARIS_METADATA.match(polos) or polos.upper() == "HUBUNGI KAMI":
+            continue
+        baris.append(b)
+    return "\n".join(baris)
 
 
 def _bersih_baris(baris):
@@ -175,7 +193,7 @@ def _chunks_tenant(tenant_id, docs_dir=None):
         # `tenant_id::` membuat dua tenant dengan nama file sama tidak
         # bertabrakan di index maupun payload Qdrant.
         nomor = 0
-        for judul, baris in bagian_markdown(teks):
+        for judul, baris in bagian_markdown(bersihkan_teks_sumber(teks)):
             for potongan in pecah_bagian(judul, baris):
                 chunks.append(
                     {

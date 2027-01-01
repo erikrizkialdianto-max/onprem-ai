@@ -7,6 +7,8 @@ setiap halaman disimpan sebagai satu berkas .md di data/docs/web/
 dengan header sumber (URL + waktu ambil) agar dapat ditelusuri.
 """
 
+import html as html_lib
+import json
 import re
 import time
 from html.parser import HTMLParser
@@ -33,7 +35,18 @@ def host_diizinkan(url: str) -> bool:
 class _MarkdownExtractor(HTMLParser):
     """HTML -> Markdown kasar: heading, paragraf, daftar — tanpa skrip/style."""
 
-    SKIP = {"script", "style", "noscript", "svg", "form", "button", "nav", "footer"}
+    SKIP = {
+        "script",
+        "style",
+        "noscript",
+        "svg",
+        "form",
+        "button",
+        "nav",
+        "footer",
+        "header",
+        "aside",
+    }
     BLOCK_END = {
         "p",
         "div",
@@ -83,13 +96,33 @@ class _MarkdownExtractor(HTMLParser):
                 self.parts.append(text + " ")
 
 
-def html_ke_markdown(html: str) -> str:
-    parser = _MarkdownExtractor()
-    parser.feed(html)
-    teks = "".join(parser.parts)
+# Baris sisa chrome situs (tombol/menu) yang bukan isi konten.
+_BARIS_CHROME = {"HUBUNGI KAMI"}
+
+
+def bersihkan_teks(teks: str) -> str:
+    """Decode entitas HTML, buang baris metadata crawl dan chrome situs."""
+    teks = html_lib.unescape(teks or "")
+    baris_bersih = []
+    for baris in teks.splitlines():
+        polos = baris.strip()
+        if re.match(r"^Sumber:\s*\S+", polos) or re.match(
+            r"^Diambil:\s*\d{4}-\d{2}-\d{2}", polos
+        ):
+            continue
+        if polos.upper() in _BARIS_CHROME:
+            continue
+        baris_bersih.append(baris)
+    teks = "\n".join(baris_bersih)
     teks = re.sub(r"[ \t]+", " ", teks)
     teks = re.sub(r"\n{3,}", "\n\n", teks)
     return teks.strip()
+
+
+def html_ke_markdown(html: str) -> str:
+    parser = _MarkdownExtractor()
+    parser.feed(html)
+    return bersihkan_teks("".join(parser.parts))
 
 
 def _slug(url: str) -> str:
@@ -154,17 +187,22 @@ def crawl_situs_resmi(
                 r"<title[^>]*>(.*?)</title>", html, flags=re.I | re.S
             )
             judul = (
-                re.sub(r"\s+", " ", judul_match.group(1)).strip()
+                html_lib.unescape(re.sub(r"\s+", " ", judul_match.group(1))).strip()
                 if judul_match
                 else urlparse(url).netloc
             )
             nama = f"{urlparse(url).hostname.split('.')[0]}-{_slug(url)}.md"
             berkas = target / nama
-            isi = (
-                f"# {judul}\n\n"
-                f"Sumber: {final_url}\nDiambil: {time.strftime('%Y-%m-%d %H:%M:%S')}\n\n{md}\n"
+            # Metadata crawl disimpan terpisah — BUKAN baris isi dokumen,
+            # supaya tidak ikut terindeks dan tidak pernah tampil di jawaban.
+            berkas.with_suffix(".meta.json").write_text(
+                json.dumps(
+                    {"url": final_url, "diambil": time.strftime("%Y-%m-%d %H:%M:%S")},
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
             )
-            berkas.write_text(isi, encoding="utf-8")
+            berkas.write_text(f"# {judul}\n\n{md}\n", encoding="utf-8")
             tersimpan.append(str(berkas))
             for link in _tautan_dalam(html, final_url):
                 if link not in seen and link not in queue:

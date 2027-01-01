@@ -67,6 +67,19 @@ def test_jawab_llm_prompt_layanan_dan_riwayat(monkeypatch):
     assert "Produk plafon tahan air apa?" in muatan["prompt"]
 
 
+def test_sapaan_murni_dibalas_tanpa_retrieval(monkeypatch):
+    def gagal(*a, **k):
+        raise AssertionError("retrieval tidak boleh dipanggil untuk sapaan murni")
+
+    monkeypatch.setattr(generate, "retrieve", gagal)
+    monkeypatch.setattr(acl, "periksa_input", lambda teks: None)
+    monkeypatch.setattr(generate.audit, "catat", lambda **k: None)
+    hasil = generate.jawab_llm("Halo kak", user_tier="public")
+    assert hasil["ok"] and not hasil["ditolak"]
+    assert hasil["jawaban"] == "Halo Kak, ada yang bisa kami bantu?"
+    assert hasil["sitasi"] == []
+
+
 def test_jawab_llm_handover(monkeypatch):
     _palsu(
         monkeypatch,

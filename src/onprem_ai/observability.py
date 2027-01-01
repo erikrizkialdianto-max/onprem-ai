@@ -38,7 +38,15 @@ class JsonFormatter(logging.Formatter):
             "pesan": record.getMessage(),
             "request_id": request_id_var.get(),
         }
-        for kunci in ("rute", "status", "latensi_ms", "metode"):
+        for kunci in (
+            "rute",
+            "status",
+            "latensi_ms",
+            "metode",
+            "durasi_ms",
+            "galat",
+            "mode_llm",
+        ):
             nilai = getattr(record, kunci, None)
             if nilai is not None:
                 muatan[kunci] = nilai
