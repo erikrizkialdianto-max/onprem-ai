@@ -388,7 +388,9 @@ def jawab_llm(
         r"(kak|mbak|mas|pak|bu|gan|sis)?[\s,!.]*",
         pertanyaan.lower(),
     ):
-        _catat_audit(pertanyaan, pengguna, channel, "answered", "sapaan", [], 0, mulai, tenant)
+        _catat_audit(
+            pertanyaan, pengguna, channel, "answered", "sapaan", [], 0, mulai, tenant
+        )
         return {
             "ok": True,
             "mode": "llm",
