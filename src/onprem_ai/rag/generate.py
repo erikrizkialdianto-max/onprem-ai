@@ -341,6 +341,7 @@ def jawab_llm(
     channel="api",
     tenant_id=None,
     riwayat=None,
+    intent=None,
 ):
     """Retrieval + cek kelayakan + jawaban LLM + sitasi dari metadata.
 
@@ -388,6 +389,26 @@ def jawab_llm(
             "detik": round(time.perf_counter() - mulai, 1),
             "token": {"prompt": 0, "output": 0},
         }
+
+    # Intent komplain dari pemanggil terpercaya: langsung handover tanpa
+    # retrieval/kurasi/model. Intent hanya bisa membuat sistem LEBIH
+    # konservatif, tidak pernah membuka akses tambahan.
+    if intent == "komplain":
+        _catat_audit(
+            pertanyaan,
+            pengguna,
+            channel,
+            "handover",
+            "intent komplain dari pemanggil",
+            [],
+            0,
+            mulai,
+            tenant,
+        )
+        hasil_tolak = _tolak(mulai, "intent komplain dari pemanggil")
+        hasil_tolak["handover"] = True
+        hasil_tolak["jawaban"] = PESAN_HANDOVER
+        return hasil_tolak
 
     # Pertanyaan lanjutan ("retur maksimalnya?") hanya bisa diretrieval benar
     # bila digabung konteks pelanggan terakhir dari riwayat. Tier/filter
@@ -617,6 +638,7 @@ def alirkan_llm(
     channel="api-stream",
     tenant_id=None,
     riwayat=None,
+    intent=None,
 ):
     """Generator event untuk SSE: meta -> delta* -> selesai.
 
@@ -636,6 +658,24 @@ def alirkan_llm(
             pertanyaan, pengguna, channel, "blocked", alasan, [], 0, mulai, tenant
         )
         yield {"event": "selesai", "data": _tolak(mulai, alasan)}
+        return
+
+    if intent == "komplain":
+        _catat_audit(
+            pertanyaan,
+            pengguna,
+            channel,
+            "handover",
+            "intent komplain dari pemanggil",
+            [],
+            0,
+            mulai,
+            tenant,
+        )
+        hasil_tolak = _tolak(mulai, "intent komplain dari pemanggil")
+        hasil_tolak["handover"] = True
+        hasil_tolak["jawaban"] = PESAN_HANDOVER
+        yield {"event": "selesai", "data": hasil_tolak}
         return
 
     try:

@@ -133,6 +133,10 @@ class AskBody(BaseModel):
     # Konteks percakapan untuk pertanyaan lanjutan (maks 6 pesan). Riwayat
     # tidak mengubah tier/retrieval — hanya konteks prompt mode LLM.
     riwayat: list[RiwayatPesan] | None = Field(default=None, max_length=6)
+    # Intent dari pemanggil terpercaya (mis. klasifikasi CakraInbox).
+    # Hanya dipakai mode llm; nilai "komplain" membuat jawaban berhenti di
+    # handover manusia — tidak pernah membuka akses (aman bila dispoof).
+    intent: str | None = Field(default=None, max_length=32)
     # Diterima hanya supaya bisa ditolak dengan jelas. Tier tidak boleh dari body.
     user_tier: str | None = None
 
@@ -439,6 +443,7 @@ def ask(body: AskBody, user=Depends(pengguna_sekarang)):
                 pengguna=user,
                 tenant_id=tenant,
                 riwayat=[pesan.model_dump() for pesan in (body.riwayat or [])],
+                intent=body.intent,
             )
             teks, disensor = acl.redaksi(hasil.get("jawaban") or "")
             hasil["jawaban"] = teks
@@ -506,6 +511,7 @@ def ask_stream(body: AskBody, user=Depends(pengguna_sekarang)):
                 channel="api-stream",
                 tenant_id=tenant,
                 riwayat=[pesan.model_dump() for pesan in (body.riwayat or [])],
+                intent=body.intent,
             ):
                 yield f"event: {ev['event']}\ndata: {json.dumps(ev['data'], ensure_ascii=False)}\n\n"
         except RuntimeError as exc:
