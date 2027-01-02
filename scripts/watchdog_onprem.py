@@ -53,21 +53,22 @@ def main():
                 if gagal >= args.gagal_maks and (
                     anak is None or anak.poll() is not None
                 ):
-                    # PYTHONPATH eksplisit: sebagai SYSTEM, install per-user
-                    # (editable + dependensi di Roaming) tidak terlihat
-                    # ("No module named onprem_ai/uvicorn").
-                    jalur = [str(ROOT / "src")]
-                    site_user = (
-                        ROOT.parent
-                        / "AppData"
-                        / "Roaming"
-                        / "Python"
-                        / f"Python{sys.version_info.major}{sys.version_info.minor}"
-                        / "site-packages"
-                    )
-                    if site_user.is_dir():
-                        jalur.append(str(site_user))
-                    env_anak = {**os.environ, "PYTHONPATH": os.pathsep.join(jalur)}
+                    # PYTHONPATH hanya src repo. Dependensi WAJIB dari venv
+                    # khusus service (ProgramData\OnPrem\venv) — JANGAN
+                    # tambahkan site-packages per-user di sini: folder yang
+                    # bisa ditulis akun biasa = eskalasi ke akun service.
+                    # TEMP/HF_HOME ke storage repo: akun service tidak punya
+                    # profil user yang bisa ditulis (penyebab task keluar
+                    # cepat saat dijalankan sebagai OnPremSvc).
+                    tmp_watchdog = ROOT / "storage" / "watchdog-tmp"
+                    tmp_watchdog.mkdir(parents=True, exist_ok=True)
+                    env_anak = {
+                        **os.environ,
+                        "PYTHONPATH": str(ROOT / "src"),
+                        "TEMP": str(tmp_watchdog),
+                        "TMP": str(tmp_watchdog),
+                        "HF_HOME": str(tmp_watchdog / "hf-cache"),
+                    }
                     with open(log_path, "ab") as berkas_log:
                         anak = subprocess.Popen(
                             [sys.executable, "-m", "onprem_ai", "serve"],
