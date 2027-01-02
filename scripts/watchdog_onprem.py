@@ -11,6 +11,7 @@ Hentikan dengan Ctrl+C — server yang ia mulai ikut dihentikan bersih.
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -52,12 +53,28 @@ def main():
                 if gagal >= args.gagal_maks and (
                     anak is None or anak.poll() is not None
                 ):
+                    # PYTHONPATH eksplisit: sebagai SYSTEM, install per-user
+                    # (editable + dependensi di Roaming) tidak terlihat
+                    # ("No module named onprem_ai/uvicorn").
+                    jalur = [str(ROOT / "src")]
+                    site_user = (
+                        ROOT.parent
+                        / "AppData"
+                        / "Roaming"
+                        / "Python"
+                        / f"Python{sys.version_info.major}{sys.version_info.minor}"
+                        / "site-packages"
+                    )
+                    if site_user.is_dir():
+                        jalur.append(str(site_user))
+                    env_anak = {**os.environ, "PYTHONPATH": os.pathsep.join(jalur)}
                     with open(log_path, "ab") as berkas_log:
                         anak = subprocess.Popen(
                             [sys.executable, "-m", "onprem_ai", "serve"],
                             cwd=str(ROOT),
                             stdout=berkas_log,
                             stderr=berkas_log,
+                            env=env_anak,
                         )
                     print(
                         json.dumps({"event": "server dimulai ulang", "pid": anak.pid}),
