@@ -15,4 +15,6 @@ dist/
 
 # Hasil crawl situs resmi (dibangun ulang dengan ingest-web)
 data/docs/web/
+# Cadangan lokal dokumen seed toko bangunan (tidak untuk repo/index produksi)
+data/docs-arsip-toko-bangunan/
 
