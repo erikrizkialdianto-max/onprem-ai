@@ -6,8 +6,6 @@ jawab_llm/server, bukan kualitas model (itu urusan eval_generatif.py).
 
 import json
 
-import pytest
-
 from onprem_ai.rag import acl, answerability, generate
 
 
@@ -356,23 +354,20 @@ def test_negatif_domain_lain_tidak_kena_kurasi(monkeypatch):
             assert butir.lower() not in hasil["jawaban"].lower(), (tanya, butir)
 
 
-@pytest.mark.xfail(
-    reason=(
-        "KETERBATASAN DIKETAHUI: pertanyaan komplain yang menyebut agen "
-        "saat ini dijawab jalan pintas kurasi (daftar syarat), padahal "
-        "komplain wajib diteruskan ke manusia. Belum ada deteksi intent "
-        "komplain di klasifikasi CakraInbox. WAJIB diselesaikan sebelum "
-        "mode auto-reply diaktifkan; draf tetap butuh persetujuan manusia "
-        "sehingga risikonya terbatas, tapi drafnya sendiri tidak nyambung."
-    ),
-    strict=True,
-)
-def test_komplain_soal_syarat_agen_xfail(monkeypatch):
+def test_komplain_dengan_intent_diteruskan_manusia(monkeypatch):
     _kurasi_terpasang(monkeypatch)
-    hasil = generate.jawab_llm("saya mau komplain soal syarat agen", user_tier="public")
-    # Yang diharapkan: handover. Saat ini: mode kurasi (gagal — sesuai xfail).
+
+    def tidak_boleh(*a, **k):
+        raise AssertionError("model/retrieval tidak boleh jalan untuk komplain")
+
+    monkeypatch.setattr(generate, "_panggil_ollama", tidak_boleh)
+    hasil = generate.jawab_llm(
+        "saya mau komplain soal syarat agen", user_tier="public", intent="komplain"
+    )
     assert hasil.get("mode") != "kurasi"
     assert hasil.get("handover") is True
+    assert hasil["jawaban"] == generate.PESAN_HANDOVER
+    assert "gudang" not in hasil["jawaban"]
 
 
 def test_positif_semua_varian_agen_kena_kurasi(monkeypatch):
